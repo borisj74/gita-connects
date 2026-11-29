@@ -17,3 +17,4 @@ import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/cormorant-garamond/700.css';
 import '@fontsource/noto-serif-devanagari/400.css';
 import '@fontsource/noto-serif-devanagari/500.css';
+import '@fontsource/alegreya-sans/700.css';

@@ -84,6 +84,7 @@
 
   /* Typography */
   --font-display: 'Cormorant Garamond', serif;
+  --font-wordmark: 'Alegreya Sans', sans-serif;
   --font-ui: 'Inter', sans-serif;
   /* Cormorant carries no Devanagari glyphs; load a face that does. */
   --font-sanskrit: 'Noto Serif Devanagari', 'Noto Sans Devanagari', serif;
