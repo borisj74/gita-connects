@@ -508,8 +508,12 @@ export default function VerseDetail({
           <div className="mobile-sheet-header">
             <div className="mobile-sheet-title-row">
               <div className="mobile-sheet-title-meta">
-                <div className="vd-id">{verse.id}</div>
-                <div className="vd-chapter">Chapter {verse.chapter} • Verse {verse.verse}</div>
+                <h2 className="vd-id">
+                  <span aria-hidden="true">{verse.id}</span>
+                  <span className="vd-visually-hidden">
+                    Chapter {verse.chapter}, Verse {verse.verse}
+                  </span>
+                </h2>
               </div>
               <div className="vd-actions">
                 {connectButton}
@@ -529,8 +533,12 @@ export default function VerseDetail({
     <div className="verse-detail">
       <header className="vd-header">
         <div className="vd-header-meta">
-          <div className="vd-id">{verse.id}</div>
-          <div className="vd-chapter">Chapter {verse.chapter} • Verse {verse.verse}</div>
+          <h2 className="vd-id">
+            <span aria-hidden="true">{verse.id}</span>
+            <span className="vd-visually-hidden">
+              Chapter {verse.chapter}, Verse {verse.verse}
+            </span>
+          </h2>
         </div>
         <div className="vd-actions">
           {connectButton}
