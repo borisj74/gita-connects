@@ -180,10 +180,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  /* Same 34px height and 8px radius as the Connect / Add buttons */
+  width: 34px;
+  height: 34px;
   border: 1px solid var(--beige-300);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--brown-700);
   cursor: pointer;
@@ -197,8 +198,8 @@
 /* ============ Pager ============ */
 .vd-pager {
   position: sticky;
-  /* Header height: 24px + 44px close button + 20px padding + 1px border */
-  top: 89px;
+  /* Header height: 24px + 38px verse id + 20px padding + 1px border */
+  top: 83px;
   z-index: 9;
   display: flex;
   align-items: center;
