@@ -90,12 +90,10 @@
 .vd-header-meta {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 .vd-id {
+  margin: 0;
   font-family: var(--font-ui);
   font-size: 34px;
   font-weight: 600;
@@ -103,14 +101,14 @@
   color: var(--accent-terracotta-text);
 }
 
-.vd-chapter {
-  font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  line-height: 16px;
-  text-transform: uppercase;
-  color: var(--brown-600);
+/* "Chapter N, Verse M" for assistive tech; the visible id already says it */
+.vd-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .vd-actions {
@@ -182,10 +180,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  /* Same 34px height and 8px radius as the Connect / Add buttons */
+  width: 34px;
+  height: 34px;
   border: 1px solid var(--beige-300);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--brown-700);
   cursor: pointer;
@@ -199,7 +198,8 @@
 /* ============ Pager ============ */
 .vd-pager {
   position: sticky;
-  top: 103px;
+  /* Header height: 24px + 38px verse id + 20px padding + 1px border */
+  top: 83px;
   z-index: 9;
   display: flex;
   align-items: center;
