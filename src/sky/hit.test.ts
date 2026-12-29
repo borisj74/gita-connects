@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { catchReach, distanceToCurve, nearestStar, screenX, screenY, starReach, worldX, worldY, type View } from './hit.js';
+import { catchReach, distanceToCurve, nearestStar, screenX, screenY, starReach, tagAt, tipPlace, worldX, worldY, type View } from './hit.js';
 
 const view: View = { x: 100, y: 50, z: 0.5, cx: 400, cy: 300 };
 const stars = { x: [100, 140, 1000], y: [50, 50, 1000], weight: [0, 0, 1] };
@@ -46,5 +46,41 @@ describe('distanceToCurve', () => {
     expect(distanceToCurve(50, 20, bent)).toBeLessThan(1);
     expect(distanceToCurve(50, 26, bent)).toBeCloseTo(6, 0);
     expect(distanceToCurve(50, 200, bent)).toBe(Infinity);
+  });
+});
+
+describe('tagAt', () => {
+  const tag = { x: 100, y: 100, w: 8, h: 14 };
+  const reach = (touch: boolean, step: [number, number]) => {
+    let n = 0;
+    while (tagAt([tag], 104 + step[0] * n, 107 + step[1] * n, touch)) n++;
+    return n - 1;
+  };
+
+  it('gives small letters 24 px to hold, and 44 for a finger', () => {
+    for (const step of [[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]) {
+      expect(reach(false, step)).toBeGreaterThanOrEqual(12);
+      expect(reach(true, step)).toBeGreaterThanOrEqual(22);
+    }
+  });
+
+  it('takes the nearer of two names', () => {
+    const other = { ...tag, y: 130 };
+    expect(tagAt([tag, other], 104, 125, true)).toBe(other);
+  });
+});
+
+describe('tipPlace', () => {
+  it('never lets a label onto the walkthrough card', () => {
+    for (const [W, card] of [[1440, [550, 709, 340, 107]], [375, [17, 573, 340, 107]]] as const) {
+      for (let x = 0; x <= W; x += 15) {
+        for (let y = 0; y <= 900; y += 15) {
+          const [left, top] = tipPlace(x, y, 180, 90, W, card);
+          expect(left).toBeGreaterThanOrEqual(8);
+          expect(left + 180).toBeLessThanOrEqual(W - 8);
+          expect(left < card[0] + card[2] && left + 180 > card[0] && top < card[1] + card[3] && top + 90 > card[1]).toBe(false);
+        }
+      }
+    }
   });
 });

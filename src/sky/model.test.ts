@@ -3,7 +3,7 @@ import { chapters, connections, verses } from '../data/index.js';
 import { normalizeTypeId } from '../connectionTypes.js';
 import { nameHome, skyModel as sky, starHome } from './model.js';
 import { CHAPTER_PLACES, STAR_PLACES } from './layout.generated.js';
-import { fold, splitDots } from './labels.js';
+import { DOT, DOT_GAP, fold, LEAST_NAME, nameSize, rowsOf, splitDots } from './labels.js';
 
 describe('the sky', () => {
   it('has a star for every verse and a place for every star', () => {
@@ -83,5 +83,31 @@ describe('chapter names on the sky', () => {
       const { plain } = splitDots(c.title.normalize('NFC').toUpperCase());
       expect(plain).toMatch(/^[A-ZĀĪŪÑ0-9 ,.'’():;–—-]+$/);
     }
+  });
+
+  it('puts air below a line with dots, so they read as its own', () => {
+    for (const size of [9, 12, 19]) {
+      const plain = rowsOf(['ACTION IN', 'CONSCIOUSNESS'], size);
+      const dotted = rowsOf(['ACTION IN KṚṢṆA', 'CONSCIOUSNESS'], size);
+      const step = dotted.at[1] - dotted.at[0];
+      expect(step).toBeGreaterThan(plain.at[1] - plain.at[0]);
+      // Letters stand 0.7 of their size high. The dot is nearer to the ones above it.
+      const below = step - size * (0.7 + DOT_GAP + DOT * 2);
+      expect(below).toBeGreaterThan(size * DOT_GAP * 3);
+    }
+  });
+
+  it('shrink steadily all the way out, in step with the sky once it is far', () => {
+    let last = nameSize(2.6);
+    for (let z = 2.59; z > 0.05; z -= 0.01) {
+      const size = nameSize(z);
+      expect(size).toBeLessThanOrEqual(last);
+      // No jump: a hundredth of zoom never changes the letters by more than half a pixel.
+      expect(last - size).toBeLessThan(0.5);
+      last = size;
+    }
+    expect(nameSize(0.24) / nameSize(0.12)).toBeCloseTo(2);
+    expect(nameSize(0.4)).toBeCloseTo(9.5 + 9 * 0.4);
+    expect(nameSize(0.2)).toBeLessThan(LEAST_NAME);
   });
 });

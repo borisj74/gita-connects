@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREDEFINED_CONNECTION_TYPES } from '../connectionTypes.js';
 import { getNetworks } from '../networksStore.js';
-import { SkyEngine } from './engine.js';
+import { LESSON_VERSE, SkyEngine } from './engine.js';
+import { SKY_LESSON_KEY } from './keys.js';
 import { createSkyStore } from './store.js';
 
 const press = (engine: SkyEngine, ...keys: string[]) =>
@@ -19,7 +20,7 @@ describe('the sky from the keyboard', () => {
     engine.setTypes(PREDEFINED_CONNECTION_TYPES);
     // Nothing is drawn here: jsdom has no canvas.
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    unmount = engine.mount(document.createElement('canvas'), { tip: null, ring: null, lesson: null, say: null });
+    unmount = engine.mount(document.createElement('canvas'), { tip: null, ring: null, say: null });
     engine.resize(1440, 900);
   });
   afterEach(() => {
@@ -97,5 +98,56 @@ describe('the sky from the keyboard', () => {
     engine.undo();
     engine.undo();
     expect(engine.ui.open).toBeNull();
+  });
+
+  describe('the walkthrough', () => {
+    const showCard = () =>
+      engine.setLayout({
+        panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0,
+        covers: [[550, 709, 340, 107]], panels: [], lesson: [550, 709, 340, 107],
+      });
+    beforeEach(() => {
+      engine.calm = true;
+      engine.startLesson();
+      showCard();
+    });
+
+    it('brings its verse into view above the card, and remembers it was shown', () => {
+      const i = star(LESSON_VERSE);
+      expect(engine.taught).toBe(i);
+      expect(engine.cam.sy(engine.y[i])).toBeLessThan(709);
+      expect(engine.cam.sy(engine.y[i])).toBeGreaterThan(64);
+      expect(localStorage.getItem(SKY_LESSON_KEY)).not.toBeNull();
+    });
+
+    it('leaves the view where it is when closed', () => {
+      const before = { ...engine.cam.view };
+      engine.closeLesson();
+      expect(engine.ui.lesson).toBeNull();
+      expect(engine.cam.view).toEqual(before);
+    });
+
+    it('makes way for a verse, the choice card and the note card, one card at a time', () => {
+      engine.openVerse(star('3.19'), true);
+      expect(engine.lessonShown).toBe(false);
+      press(engine, 'Escape');
+      expect(engine.lessonShown).toBe(true);
+      engine.openChoice(star(LESSON_VERSE), star('3.19'));
+      expect(engine.lessonShown).toBe(false);
+      engine.preview(PREDEFINED_CONNECTION_TYPES[0].id);
+      engine.draw();
+      expect(engine.ui.lesson).toBe(2);
+      expect(engine.ui.made).not.toBeNull();
+      expect(engine.lessonShown).toBe(false);
+      engine.hideMade();
+      expect(engine.lessonShown).toBe(true);
+    });
+
+    it('stays on the first step when no line is drawn', () => {
+      engine.openChoice(star(LESSON_VERSE), star('3.19'));
+      engine.closeChoice();
+      expect(engine.ui.lesson).toBe(1);
+      expect(engine.lessonShown).toBe(true);
+    });
   });
 });

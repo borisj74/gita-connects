@@ -2,7 +2,7 @@ import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { Camera } from './camera.js';
 import { Painter } from './draw.js';
 import { dragFrom, FAR, slop, tapOn, type Drag, type Landing, type Tool } from './gestures.js';
-import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, starReach } from './hit.js';
+import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, starReach, tagAt, tipPlace } from './hit.js';
 import { SKY_LESSON_KEY } from './keys.js';
 import { likelyPartners } from './likely.js';
 import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.js';
@@ -49,16 +49,23 @@ export interface SkyUi {
   lens: string | null;
   /** The line just drawn, while its note can be added. */
   made: string | null;
-  lesson: 0 | 1 | 2 | 3 | null;
+  /** The step of the walkthrough. Its card steps aside while something else is open. */
+  lesson: LessonStep | null;
+  /** The verse to press is off screen, too small, or can't be pulled from. */
+  lessonLost: boolean;
 }
 
 /** The parts of the page that ride on the sky, placed each frame. */
 export interface SkyElements {
   tip: HTMLElement | null;
   ring: HTMLElement | null;
-  lesson: HTMLElement | null;
   say: HTMLElement | null;
 }
+
+type Rect = readonly [x: number, y: number, w: number, h: number];
+
+/** The three steps of the walkthrough: pull a line, drag a name, done. */
+export type LessonStep = 1 | 2 | 3;
 
 /** What the page covers, measured by the view. */
 export interface SkyLayout {
@@ -68,8 +75,12 @@ export interface SkyLayout {
   /** Width taken by the choice card where it stands beside the ring, else 0. */
   cardSide: number;
   madeHeight: number;
-  /** Controls that names must stay clear of. */
-  covers: readonly (readonly [number, number, number, number])[];
+  /** What names must stay clear of: every control, and the panels and cards below. */
+  covers: readonly Rect[];
+  /** The panels and cards, which hide the sky behind them. */
+  panels: readonly Rect[];
+  /** The walkthrough's card, while it shows. */
+  lesson: Rect | null;
 }
 
 /** Under this width the kinds of line sit in a row at the bottom. */
@@ -121,7 +132,10 @@ interface Live {
 
 const NONE: Offset = [0, 0];
 const PINK = '240,183,159';
-const EMPTY_LAYOUT: SkyLayout = { panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0, covers: [] };
+/** Further out than this the walkthrough's star is too small to press. */
+const LEAST_LESSON = 0.42;
+
+const EMPTY_LAYOUT: SkyLayout = { panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0, covers: [], panels: [], lesson: null };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function remember(key: string) {
@@ -148,6 +162,7 @@ export class SkyEngine {
   H = 0;
   calm = false;
   covers: SkyLayout['covers'] = [];
+  panels: SkyLayout['panels'] = [];
 
   /** Stars, then the 18 chapter names. */
   readonly x: Float64Array;
@@ -176,7 +191,7 @@ export class SkyEngine {
   hoverGroup: string | null = null;
 
   ui: SkyUi = {
-    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, made: null, lesson: null,
+    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, made: null, lesson: null, lessonLost: false,
   };
   types: SkyType[] = [];
   /** Average time to work out and draw a frame, in milliseconds. */
@@ -190,8 +205,8 @@ export class SkyEngine {
   private canvas: HTMLCanvasElement | null = null;
   private g: CanvasRenderingContext2D | null = null;
   private painter: Painter | null = null;
-  private readonly names = new Names(this);
-  private els: SkyElements = { tip: null, ring: null, lesson: null, say: null };
+  readonly names = new Names(this);
+  private els: SkyElements = { tip: null, ring: null, say: null };
   private layout: SkyLayout = EMPTY_LAYOUT;
   private density = 1;
   private slowFrames = 0;
@@ -224,7 +239,10 @@ export class SkyEngine {
   private keyAt: number | null = null;
   private tipFor: { star: number; lift: boolean } | { x: number; y: number } | null = null;
 
+  /** The verse to press, and the one its example line reaches. */
   private lesson: { a: number; b: number } | null = null;
+  /** Fly to this step's example once the card has a place. */
+  private lessonFlight = false;
   private ghost = 0;
   private lessonTimer = 0;
 
@@ -356,7 +374,7 @@ export class SkyEngine {
       this.pointers.clear();
       this.pinch = null;
       this.canvas = this.g = this.painter = this.under = this.over = null;
-      this.els = { tip: null, ring: null, lesson: null, say: null };
+      this.els = { tip: null, ring: null, say: null };
     };
   }
 
@@ -382,7 +400,12 @@ export class SkyEngine {
   setLayout(layout: SkyLayout): void {
     this.layout = layout;
     this.covers = layout.covers;
+    this.panels = layout.panels;
     this.wake();
+    if (this.lessonFlight && layout.lesson) {
+      this.lessonFlight = false;
+      if (!this.hold) this.flyToLesson();
+    }
   }
 
   private sizeCanvas(): void {
@@ -431,7 +454,7 @@ export class SkyEngine {
   }
 
   get hotChapter(): number | null {
-    return this.hoverChapter ?? (this.ui.lesson === 2 ? 2 : null);
+    return this.hoverChapter;
   }
 
   nameIndex = (chapter: number) => this.model.count + chapter - 1;
@@ -469,18 +492,17 @@ export class SkyEngine {
   labelRank(i: number): number {
     const { choice } = this.ui;
     const star = this.centre;
-    const z = this.cam.view.z;
     if (i === star || (choice && (i === choice.from || i === choice.to))) return 9;
     if (this.hold?.caught === i) return 8;
+    if (this.taught === i) return 7;
     if (this.focus) return this.focus.at.has(i) ? 5 : -1;
     const source = this.pulled ?? this.ui.linkFrom;
     if (source !== null) {
       const s = this.likely(source).get(i);
-      return s !== undefined ? 3 + s : z > 1 ? this.model.weight[i] : -1;
+      return s !== undefined ? 3 + s : this.model.weight[i];
     }
     if (choice) return -1;
     if (star !== null && this.areJoined(star, i)) return 4;
-    if (this.selected !== null) return z > 1.1 ? this.model.weight[i] : -1;
     return this.model.weight[i];
   }
 
@@ -564,8 +586,12 @@ export class SkyEngine {
     return p && this.focus ? [this.focus.x + p[0], this.focus.y + p[1]] : this.placeOf(i);
   }
 
+  /** Goes up whenever a star is given another place. */
+  arrangement = 0;
+
   /** Set where every star and name wants to be. */
   private aimStars(): void {
+    this.arrangement++;
     for (let i = 0; i < this.model.count; i++) [this.tx[i], this.ty[i]] = this.targetOf(i);
     for (let c = 1; c <= 18; c++) {
       const n = this.nameIndex(c);
@@ -763,7 +789,6 @@ export class SkyEngine {
   openGroup = (key: string): void => {
     const found = this.groups.find((g) => g.group.key === key);
     if (!found?.stars.length) return;
-    this.endLesson();
     this.focus = null;
     this.gatherGroup(found);
     this.keyAt = null;
@@ -781,6 +806,7 @@ export class SkyEngine {
   };
 
   setTool = (tool: Tool): void => {
+    if (this.ui.lesson === 3) this.closeLesson();
     this.set({ tool, linkFrom: tool === 'move' ? null : this.ui.linkFrom });
     this.say(tool === 'move' ? 'Move. Drag a star or a constellation.' : 'Connect. Pull a line from a star.');
   };
@@ -809,7 +835,6 @@ export class SkyEngine {
       this.focus = null;
       this.aimStars();
     }
-    if (this.ui.lesson === 0 || this.ui.lesson === 3) this.endLesson();
     this.clearHover();
     this.set({ panel: { kind: 'verse', star }, made: null, open: this.focus ? this.ui.open : null });
     const { view } = this.cam;
@@ -856,7 +881,6 @@ export class SkyEngine {
 
   /** Pick the other verse by tapping it or searching for it. */
   startLink = (from: number): void => {
-    this.endLesson();
     this.set({ linkFrom: from, panel: null, made: null, tool: 'connect' });
     this.say(`Choose the verse to join with ${this.model.verses[from].id}`);
   };
@@ -871,7 +895,6 @@ export class SkyEngine {
       panel: null,
       made: null,
       linkFrom: null,
-      lesson: this.ui.lesson === 0 ? 1 : this.ui.lesson,
     });
     this.flyTo(to, clamp(this.cam.view.z, 0.7, 1.6), 620);
     const id = (i: number) => this.model.verses[i].id;
@@ -898,7 +921,7 @@ export class SkyEngine {
   };
 
   draw = (): void => {
-    const { choice, lesson } = this.ui;
+    const { choice } = this.ui;
     if (!choice?.type || !this.canDraw(choice.type)) return;
     const from = this.model.verses[choice.from].id;
     const to = this.model.verses[choice.to].id;
@@ -916,7 +939,7 @@ export class SkyEngine {
       `${label} line drawn from ${from} to ${to}.` +
         (merge ? ` ${merge.loses} is now part of ${merge.keeps}. Undo keeps them apart.` : ''),
     );
-    if (lesson === 1) this.teach(2);
+    if (this.ui.lesson === 1) this.teach(2);
     this.canvas?.focus({ preventScroll: true });
   };
 
@@ -926,7 +949,6 @@ export class SkyEngine {
     const [from, to] = choice.swapped ? [choice.to, choice.from] : [choice.from, choice.to];
     this.back = { star: from, x: this.x[to], y: this.y[to], t: 0 };
     this.set({ choice: null });
-    if (this.ui.lesson === 1) this.teach(0);
     this.canvas?.focus({ preventScroll: true });
   };
 
@@ -1001,12 +1023,12 @@ export class SkyEngine {
     return i === null ? null : this.model.chapterOf[i];
   }
 
-  private nameAt(px: number, py: number) {
-    return this.names.tags.find((t) => px > t.x - 8 && px < t.x + t.w + 8 && py > t.y - 8 && py < t.y + t.h + 8) ?? null;
+  private nameAt(px: number, py: number, touch = false) {
+    return tagAt(this.names.tags, px, py, touch);
   }
 
   private land(px: number, py: number, touch: boolean): Landing {
-    const tag = this.nameAt(px, py);
+    const tag = this.nameAt(px, py, touch);
     return {
       tool: this.ui.tool,
       touch,
@@ -1159,6 +1181,8 @@ export class SkyEngine {
   /** A press has turned into a drag. */
   private begin(h: Hold): void {
     const { drag } = h;
+    // A hand on the sky is done with the note, and the walkthrough goes on.
+    if (this.ui.lesson === 2) this.hideMade();
     if (drag.kind === 'pull') {
       h.ex = this.x[drag.star];
       h.ey = this.y[drag.star];
@@ -1298,7 +1322,7 @@ export class SkyEngine {
     }
     if (this.keepLive()) {
       this.say(drag.kind === 'star' ? `${this.model.verses[drag.star].id} moved` : 'Constellation moved');
-      if (this.ui.lesson === 2 && drag.kind !== 'star') this.teach(3);
+      if (this.ui.lesson === 2 && drag.kind === 'chapter') this.teach(3);
     }
   }
 
@@ -1343,10 +1367,47 @@ export class SkyEngine {
     this.hideMade();
   }
 
-  private showChapter(c: number): void {
+  showChapter(c: number): void {
     const { stars, title } = this.model.chapters[c];
-    this.show(stars, 60);
-    this.say(`Chapter ${c}, ${title}`);
+    this.flyInto([...stars, this.nameIndex(c)], this.fillZoom(c));
+    this.say(`Chapter ${c}, ${title}, ${plural(stars.length, 'verse')}`);
+  }
+
+  /** How close a chapter comes when it fills the window. Its numbers all show from a little before that. */
+  fillZoom(c: number): number {
+    return this.zoomInto([...this.model.chapters[c].stars, this.nameIndex(c)], this.compact ? 24 : 60, 1.35);
+  }
+
+  /** The part of the window clear of the page's controls and the walkthrough's card. */
+  private clearing(): Rect {
+    const f = this.free();
+    const x = Math.max(f.x, this.compact ? 0 : LIST_WIDTH);
+    const { lesson } = this.layout;
+    return [x, f.y, f.x + f.w - x, Math.max(80, (lesson ? lesson[1] - 12 : f.y + f.h) - f.y)];
+  }
+
+  /** The zoom at which these stars and names fill the clearing, with this much to spare on each side. */
+  private zoomInto(of: readonly number[], pad: number, closest: number): number {
+    const [, , w, h] = this.clearing();
+    let [l, r, t, b] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const i of of) {
+      l = Math.min(l, this.tx[i]);
+      r = Math.max(r, this.tx[i]);
+      t = Math.min(t, this.ty[i]);
+      b = Math.max(b, this.ty[i]);
+    }
+    return Math.min(closest, Math.max(40, w - pad * 2) / (r - l + 1), Math.max(40, h - pad * 2) / (b - t + 1));
+  }
+
+  /** Bring these stars and names to the middle of the clearing, though the view's own middle is elsewhere. */
+  private flyInto(of: readonly number[], z: number): void {
+    const [x, y, w, h] = this.clearing();
+    const xs = of.map((i) => this.tx[i]);
+    const ys = of.map((i) => this.ty[i]);
+    const mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+    const aim = this.aim();
+    this.cam.fly(mid(xs) - (x + w / 2 - aim.x) / z, mid(ys) - (y + h / 2 - aim.y) / z, z, this.calm);
+    this.wake();
   }
 
   /* ---------- the pointer passing over ---------- */
@@ -1428,7 +1489,7 @@ export class SkyEngine {
     }
     if (k === 'Escape') {
       if (ui.linkFrom !== null) this.stopLink();
-      else if (ui.lesson !== null) this.skipLesson();
+      else if (this.lessonShown) this.closeLesson();
       else if (ui.made) this.hideMade();
       else if (ui.panel) this.closePanel();
       else if (this.focus) this.leaveGroup();
@@ -1502,7 +1563,6 @@ export class SkyEngine {
   }
 
   private landOn(i: number): void {
-    this.endLesson();
     this.keyAt = i;
     if (this.ui.panel?.kind === 'verse') this.closePanel();
     const from = this.ui.linkFrom;
@@ -1554,63 +1614,91 @@ export class SkyEngine {
     }
     if (seen || this.own.length || this.ui.lesson !== null) return;
     this.lessonTimer = window.setTimeout(() => {
-      if (!this.ui.panel && !this.ui.choice && !this.hold && !this.focus) this.teach(0);
+      if (!this.ui.panel && !this.ui.choice && !this.hold && !this.focus) this.startLesson();
     }, 1400);
   }
 
-  startLesson = (): void => this.teach(0);
-
-  skipLesson = (): void => {
+  startLesson = (): void => {
+    if (this.focus) {
+      this.focus = null;
+      this.aimStars();
+    }
+    const a = this.model.at.get(LESSON_VERSE)!;
+    let b = a;
+    let least = Infinity;
+    for (const [j, s] of this.likely(a)) {
+      const d = Math.hypot(this.tx[j] - this.tx[a], this.ty[j] - this.ty[a]) / Math.sqrt(s);
+      if (d > 90 && d < least) {
+        least = d;
+        b = j;
+      }
+    }
+    this.lesson = { a, b };
+    this.ghost = 0;
     remember(SKY_LESSON_KEY);
-    this.set({ lesson: null });
-    this.whole(1300);
+    this.teach(1, { tool: 'connect', lens: null, made: null, panel: null, open: null, linkFrom: null });
   };
 
-  private endLesson(): void {
-    window.clearTimeout(this.lessonTimer);
+  /** Close the walkthrough. The view stays where it is. */
+  closeLesson = (): void => {
     if (this.ui.lesson === null) return;
-    remember(SKY_LESSON_KEY);
-    this.set({ lesson: null });
+    this.lessonFlight = false;
+    this.cam.stop();
+    this.set({ lesson: null, lessonLost: false });
+  };
+
+  private teach(step: LessonStep, change: Partial<SkyUi> = {}): void {
+    this.lessonFlight = step !== 3;
+    this.set({ ...change, lesson: step, lessonLost: false });
   }
 
-  private teach(step: 0 | 1 | 2 | 3): void {
-    const { model } = this;
-    if (step === 0) {
-      if (this.focus) {
-        this.focus = null;
-        this.aimStars();
-      }
-      const a = model.at.get(LESSON_VERSE)!;
-      let b = a;
-      let least = Infinity;
-      for (const [j, s] of this.likely(a)) {
-        const d = Math.hypot(this.tx[j] - this.tx[a], this.ty[j] - this.ty[a]) / Math.sqrt(s);
-        if (d > 90 && d < least) {
-          least = d;
-          b = j;
-        }
-      }
-      this.lesson = { a, b };
-      this.ghost = 0;
-      this.set({ lesson: 0, tool: 'connect', lens: null, made: null, panel: null, open: null, linkFrom: null });
-      const f = this.free();
-      const w = Math.abs(this.tx[a] - this.tx[b]) + 1;
-      const h = Math.abs(this.ty[a] - this.ty[b]) + 1;
-      const z = Math.min(this.compact ? 1.05 : 1.3, (f.w * 0.55) / w, (f.h * 0.4) / h);
-      this.cam.fly((this.tx[a] + this.tx[b]) / 2, (this.ty[a] + this.ty[b]) / 2, z, this.calm, 1700);
-      return;
+  /** The walkthrough's card is on the page: one card at a time, and it waits for the others. */
+  get lessonShown(): boolean {
+    const { lesson, panel, choice, made, linkFrom, open } = this.ui;
+    return lesson !== null && !panel && !choice && !made && linkFrom === null && open === null;
+  }
+
+  /** The verse to press, while the walkthrough points at it. */
+  get taught(): number | null {
+    return this.lesson && this.ui.lesson === 1 && this.lessonShown ? this.lesson.a : null;
+  }
+
+  /** Back to the verse to press. */
+  showLesson = (): void => {
+    if (this.ui.tool !== 'connect') this.setTool('connect');
+    this.set({ lens: null, lessonLost: false });
+    this.flyToLesson();
+    this.canvas?.focus({ preventScroll: true });
+  };
+
+  private flyToLesson(): void {
+    const { lesson } = this;
+    if (this.ui.lesson === 1 && lesson) {
+      const pair = [lesson.a, lesson.b];
+      this.flyInto(pair, Math.max(0.6, this.zoomInto(pair, 60, this.compact ? 1.05 : 1.3)));
     }
-    this.set({ lesson: step });
-    if (step === 2) {
-      const n = this.nameIndex(2);
-      this.show(model.chapters[2].stars, 60, 0.95, [[this.tx[n], this.ty[n] + (this.compact ? 330 : 170)]]);
-    }
-    if (step === 3) {
-      remember(SKY_LESSON_KEY);
-      this.lessonTimer = window.setTimeout(() => {
-        if (this.ui.lesson === 3) this.set({ lesson: null });
-      }, 4500);
-    }
+    if (this.ui.lesson !== 2) return;
+    // Nothing to do where a whole name is already in reach.
+    const [x, y, w, h] = this.clearing();
+    const inReach = this.names.tags.some(
+      (t) => 'chapter' in t.target && t.w > 60 && t.x > x && t.x + t.w < x + w && t.y > y && t.y + t.h < y + h,
+    );
+    if (!inReach) this.flyInto([...this.model.chapters[2].stars, this.nameIndex(2)], this.fillZoom(2));
+  }
+
+  /** Whether the verse to press can't be pressed where the view is now. */
+  private isLost(): boolean {
+    const { taught, cam } = this;
+    if (taught === null) return false;
+    const px = cam.sx(this.x[taught]);
+    const py = cam.sy(this.y[taught]);
+    const edge = 12;
+    return (
+      this.ui.tool !== 'connect' ||
+      cam.view.z < LEAST_LESSON ||
+      px < edge || px > this.W - edge || py < edge || py > this.H - edge ||
+      this.covers.some(([x, y, w, h]) => px > x - edge && px < x + w + edge && py > y - edge && py < y + h + edge)
+    );
   }
 
   /* ================================================== time ================================================== */
@@ -1648,8 +1736,13 @@ export class SkyEngine {
     this.paint(g, painter, now, frames, moving);
     this.placeElements();
 
-    const { choice, lesson } = this.ui;
-    const lively = moving || this.woken || choice !== null || this.back !== null || (lesson === 0 && !calm);
+    if (this.ui.lesson !== null && !this.cam.flying && !this.hold) {
+      const lessonLost = this.isLost();
+      if (lessonLost !== this.ui.lessonLost) this.set({ lessonLost });
+    }
+
+    const { choice } = this.ui;
+    const lively = moving || this.woken || choice !== null || this.back !== null || (this.taught !== null && !calm);
     const spent = performance.now() - began;
     this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
     if (moving) this.adapt(dt);
@@ -1691,7 +1784,7 @@ export class SkyEngine {
     if (h?.moved && h.drag.kind === 'pull') {
       painter.pulledLine(h.drag.star, this.cam.sx(h.ex), this.cam.sy(h.ey), PINK, now, 1, [h.evx, h.evy]);
     }
-    const { choice, lesson } = this.ui;
+    const { choice } = this.ui;
     if (choice) {
       const [a, b] = choice.swapped ? [choice.to, choice.from] : [choice.from, choice.to];
       const rgb = choice.type ? this.typeOf(choice.type).rgb : '216,207,195';
@@ -1707,15 +1800,21 @@ export class SkyEngine {
         painter.pulledLine(back.star, px, this.cam.sy(mix(this.y[back.star], back.y, u)), PINK, now, u);
       }
     }
-    if (lesson === 0 && this.lesson && !h && !this.cam.flying && !this.calm) {
-      // A line draws itself from the first verse to the second, to show the pull.
-      const { a, b } = this.lesson;
-      this.ghost = (this.ghost + frames / 180) % 1;
-      const fade = clamp((0.92 - this.ghost) / 0.2, 0, 1) * clamp(this.ghost / 0.1, 0, 1);
-      const u = ease(clamp((this.ghost - 0.12) / 0.45, 0, 1));
-      const px = mix(this.cam.sx(this.x[a]), this.cam.sx(this.x[b]), u);
-      const py = mix(this.cam.sy(this.y[a]), this.cam.sy(this.y[b]), u);
-      painter.pulledLine(a, px, py, PINK, now, fade * 0.75);
+    const { lesson, taught } = this;
+    if (lesson && taught !== null && !h) {
+      // A line draws itself from the first verse to the second, to show the pull. With reduced motion it is just there.
+      const { a, b } = lesson;
+      let u = 1;
+      let fade = 1;
+      if (!this.calm) {
+        this.ghost = (this.ghost + frames / 180) % 1;
+        fade = clamp((0.92 - this.ghost) / 0.2, 0, 1) * clamp(this.ghost / 0.1, 0, 1);
+        u = ease(clamp((this.ghost - 0.12) / 0.45, 0, 1));
+      }
+      const at = [this.cam.sx(this.x[a]), this.cam.sy(this.y[a])] as const;
+      const to = [this.cam.sx(this.x[b]), this.cam.sy(this.y[b])] as const;
+      painter.pulledLine(a, mix(at[0], to[0], u), mix(at[1], to[1], u), PINK, now, fade * 0.75);
+      painter.pressHere(at[0], at[1], this.calm ? 0 : (1 - Math.cos((now / 1800) * Math.PI * 2)) / 2);
     }
     if (moving) this.names.draw(g);
     else g.drawImage(this.over!, 0, 0, this.W, this.H);
@@ -1741,7 +1840,7 @@ export class SkyEngine {
     const over = this.over.getContext('2d')!;
     over.setTransform(d, 0, 0, d, 0, 0);
     over.clearRect(0, 0, this.W, this.H);
-    this.names.draw(over);
+    this.names.draw(over, true);
     this.layersGood = true;
   }
 
@@ -1762,8 +1861,7 @@ export class SkyEngine {
     const { choice } = ui;
     const chapter = this.hotChapter;
     const centre = this.centre;
-    const lessonFrom = ui.lesson === 0 && this.lesson && !cam.flying ? this.lesson.a : null;
-    const source = choice ? null : (this.pulled ?? ui.linkFrom ?? lessonFrom);
+    const source = choice ? null : (this.pulled ?? ui.linkFrom);
     const partners = source !== null ? this.likely(source) : null;
     const lens = this.lensShown;
     let lit: Set<number> | null = null;
@@ -1901,8 +1999,8 @@ export class SkyEngine {
 
   /** The parts of the page that ride on the sky. */
   private placeElements(): void {
-    const { tip, ring, lesson } = this.els;
-    const { W, cam, ui } = this;
+    const { tip, ring } = this.els;
+    const { cam, ui } = this;
     if (tip && this.tipFor) {
       const w = tip.offsetWidth;
       const h = tip.offsetHeight;
@@ -1911,34 +2009,12 @@ export class SkyEngine {
         x = cam.sx(this.x[this.tipFor.star]);
         y = cam.sy(this.y[this.tipFor.star]) - 20 - (this.tipFor.lift ? 46 : 0);
       } else ({ x, y } = this.tipFor);
-      const top = y - h < 8 ? y + 44 : y - h;
-      tip.style.transform = `translate(${clamp(x - w / 2, 8, Math.max(8, W - w - 8))}px,${top}px)`;
+      const [left, top] = tipPlace(x, y, w, h, this.W, this.layout.lesson);
+      tip.style.transform = `translate(${left}px,${top}px)`;
     }
     if (ring && ui.choice) {
       const at = ui.choice.swapped ? ui.choice.from : ui.choice.to;
       ring.style.transform = `translate(${cam.sx(this.x[at])}px,${cam.sy(this.y[at])}px)`;
-    }
-    if (lesson && ui.lesson !== null) {
-      let x = cam.view.cx;
-      let y = 84;
-      let hidden = false;
-      if (ui.lesson === 0 && this.lesson) {
-        const { a, b } = this.lesson;
-        x = (cam.sx(this.x[a]) + cam.sx(this.x[b])) / 2;
-        y = Math.max(cam.sy(this.y[a]), cam.sy(this.y[b])) + 58;
-        hidden = cam.flying || !!this.hold?.moved;
-      } else if (ui.lesson === 2) {
-        const n = this.nameIndex(2);
-        x = cam.sx(this.x[n]);
-        y = cam.sy(this.y[n]) + 26;
-        hidden = !!this.hold?.moved;
-      }
-      lesson.style.opacity = hidden ? '0' : '1';
-      const f = this.free();
-      const w = lesson.offsetWidth;
-      const left = clamp(x - w / 2, 12, Math.max(12, W - w - 12));
-      const top = clamp(y, 70, Math.max(70, f.y + f.h - lesson.offsetHeight));
-      lesson.style.transform = `translate(${left}px,${top}px)`;
     }
   }
 }

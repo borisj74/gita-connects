@@ -401,6 +401,59 @@
   gap: 6px;
 }
 
+/* ---------- the walkthrough, above the controls ---------- */
+.sky-lesson {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+  z-index: 4;
+  width: min(340px, calc(100% - 24px));
+  padding: 2px 4px 14px 16px;
+  background: var(--sky-control);
+  border: 1px solid var(--sky-line);
+  border-radius: 12px;
+}
+
+.sky-lesson-top {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.sky-lesson-top small {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sky .sky-lesson-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: var(--ink-muted);
+}
+
+.sky .sky-lesson-find {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 500;
+  color: var(--terracotta-300, var(--verse-id));
+}
+
+.sky-lesson h2 {
+  font: 600 16px/1.35 var(--font-ui);
+}
+
+.sky-lesson p {
+  margin-top: 2px;
+  color: var(--ink-body);
+}
+
 /* ---------- what the reader is doing, under the top ---------- */
 .sky-bar {
   position: absolute;
@@ -465,41 +518,6 @@
 
 .sky-tip b {
   margin-right: 4px;
-}
-
-.sky-lesson {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 5;
-  width: 270px;
-  /* Until the engine has put it in its place. */
-  opacity: 0;
-  transition: opacity 0.2s;
-  text-align: center;
-  pointer-events: none;
-  text-shadow: 0 0 14px #0b1220, 0 0 5px #0b1220;
-}
-
-.sky-lesson p {
-  font: 600 25px/1.15 var(--font-display);
-  font-variant-numeric: lining-nums;
-}
-
-.sky-lesson small {
-  display: block;
-  margin-top: 4px;
-  font-size: 14px;
-  color: var(--ink-body);
-}
-
-.sky .sky-lesson button {
-  pointer-events: auto;
-  height: 44px;
-  padding: 0 16px;
-  color: var(--ink-body);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .sky-ring {
@@ -1091,8 +1109,14 @@
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 4px);
   }
 
-  .sky-made {
+  .sky-made,
+  .sky-lesson {
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 120px);
+  }
+
+  /* The card stands where the meaning of a kind would show. */
+  .sky:has(.sky-lesson) .sky-kinds p {
+    display: none;
   }
 
   .sky.has-panel .sky-kinds,

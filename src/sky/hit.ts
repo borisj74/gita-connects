@@ -45,7 +45,7 @@ export function nearestStar(
 }
 
 /** How near a press must be to count as on a star: closer when stars are packed. */
-export const starReach = (z: number, touch: boolean) => clamp(18 * z, 6, touch ? 26 : 16);
+export const starReach = (z: number, touch: boolean) => clamp(18 * z, touch ? 11 : 6, touch ? 26 : 16);
 
 /** How near the end of a pulled line must come for the line to catch a star. */
 export const catchReach = (z: number, touch: boolean) => clamp(34 * z, 10, touch ? 40 : 30);
@@ -83,4 +83,40 @@ export function distanceToCurve(
     ay = by;
   }
   return least;
+}
+
+type Rect = readonly [x: number, y: number, w: number, h: number];
+
+/** The name under a press. Small letters still get room to be held: 24 px, or 44 for a finger. */
+export function tagAt<T extends { x: number; y: number; w: number; h: number }>(
+  tags: readonly T[],
+  px: number,
+  py: number,
+  touch: boolean,
+): T | null {
+  const least = touch ? 44 : 24;
+  let best: T | null = null;
+  let nearest = Infinity;
+  for (const t of tags) {
+    const dx = Math.max(t.x - px, px - t.x - t.w, 0);
+    const dy = Math.max(t.y - py, py - t.y - t.h, 0);
+    if (dx > Math.max(8, (least - t.w) / 2) || dy > Math.max(8, (least - t.h) / 2)) continue;
+    const d = Math.hypot(dx, dy);
+    if (d < nearest) {
+      nearest = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/** Where a label of this size goes for something at (x, y): above it, or wherever is clear of the card. */
+export function tipPlace(x: number, y: number, w: number, h: number, W: number, card: Rect | null): [number, number] {
+  const left = clamp(x - w / 2, 8, Math.max(8, W - w - 8));
+  const above: [number, number] = [left, y - h < 8 ? y + 44 : y - h];
+  if (!card) return above;
+  const [cx, cy, cw, ch] = card;
+  const hits = ([a, b]: [number, number]) => a < cx + cw + 8 && a + w > cx - 8 && b < cy + ch + 8 && b + h > cy - 8;
+  const places: [number, number][] = [above, [cx - w - 8, above[1]], [cx + cw + 8, above[1]], [left, cy - h - 8]];
+  return places.find((p) => p[0] >= 8 && p[0] + w <= W - 8 && p[1] >= 8 && !hits(p)) ?? [left, Math.max(8, cy - h - 8)];
 }

@@ -52,5 +52,33 @@ export function splitDots(text: string): { plain: string; dots: number[] } {
   };
 }
 
+/** Where the names begin to shrink in step with the constellations. */
+const FOLLOW = 5 / 18;
+/** Below this size a name can't be read, and every chapter shows its number instead. */
+export const LEAST_NAME = 9;
+/** A number standing alone never gets smaller than this. */
+export const NUMBER_SIZE = 12;
+
+/** How big chapter names are at this zoom. Below LEAST_NAME none is shown. */
+export const nameSize = (z: number): number => (z < FOLLOW ? (12 * z) / FOLLOW : Math.min(19, 9.5 + 9 * z));
+
+/** In parts of the letters' size: from one line to the next, the dot under a letter, and the air above and below it. */
+const LINE = 1.24;
+export const DOT = 0.07;
+export const DOT_GAP = 0.075;
+const DOT_ROOM = 0.2;
+
+/** How far down each line of a name goes from its top, to the line's middle, and how high it all is. */
+export function rowsOf(lines: readonly string[], size: number): { at: number[]; h: number } {
+  const at: number[] = [];
+  let y = 0;
+  for (const text of lines) {
+    at.push(y + (size * LINE) / 2);
+    // A line with dots pushes the next one down, so nobody reads them as belonging to it.
+    y += size * (LINE + (splitDots(text).dots.length ? DOT_ROOM : 0));
+  }
+  return { at, h: y };
+}
+
 /** The app's own words about a verse, without the marks for emphasis. */
 export const inOurWords = (text: string) => text.replace(/\*/g, '');

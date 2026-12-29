@@ -38,10 +38,9 @@ export type Tap =
   /** Nothing solid there: try for a line, and otherwise close what is open. */
   | { kind: 'empty' };
 
-/** A finger can't pick one star out of the whole sky, so far out it picks chapters. */
-export const FAR = 0.42;
-/** Below this a finger can't take hold of a chapter's name either. */
-const NAME_GRIP = 0.12;
+/** A finger can't pick one star out of the whole sky, so far out it picks chapters.
+ * A long chapter that fills a phone is just closer than this. */
+export const FAR = 0.34;
 
 export const isFar = (l: Pick<Landing, 'touch' | 'zoom' | 'focused'>) => l.touch && l.zoom < FAR && !l.focused;
 
@@ -58,7 +57,7 @@ export function dragFrom(l: Landing): Drag {
   // A name moves its constellation whichever tool is in hand.
   if (l.name) {
     if ('group' in l.name) return { kind: 'group', group: l.name.group };
-    if (!l.touch || l.zoom > NAME_GRIP) return { kind: 'chapter', chapter: l.name.chapter };
+    return { kind: 'chapter', chapter: l.name.chapter };
   }
   if (l.tool === 'move' && !far && !l.focused && l.insideChapter !== null) {
     return { kind: 'chapter', chapter: l.insideChapter };

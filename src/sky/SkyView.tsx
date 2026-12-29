@@ -7,24 +7,18 @@ import VerseDetail from '../components/VerseDetail.js';
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
 import { ChoiceCard, KindRing } from './ChoiceCard.js';
-import { COMPACT, LESSON_VERSE, SkyEngine, type SkyUi } from './engine.js';
+import { COMPACT, SkyEngine } from './engine.js';
 import './fonts.js';
 import { KeptField, LinePanel, MyConstellations, NameField } from './panels.js';
 import { Pair, SidePanel, TypeDot, VerseLines } from './parts.js';
 import { SkySearch, type SkySearchRef } from './SkySearch.js';
 import { skyStore } from './store.js';
 import { NAMEABLE, NOTE_MAX } from './work.js';
+import { Walkthrough } from './Walkthrough.js';
 import './sky.css';
 
 const NO_VERSES = new Set<string>();
 const nothing = () => {};
-
-const LESSONS: Record<NonNullable<SkyUi['lesson']>, readonly [string, string] | null> = {
-  0: [`Press ${LESSON_VERSE} and pull`, 'A line of light follows. The brighter verses share its ideas.'],
-  1: null,
-  2: ['Now drag the name', 'The whole constellation comes with it.'],
-  3: ['It stays where you leave it', 'Switch to Move to shift a single star.'],
-};
 
 /** The kinds of line: how many there are, and a way to see one kind alone. */
 function Kinds({ engine, lens, own }: { engine: SkyEngine; lens: string | null; own: number }) {
@@ -70,6 +64,12 @@ function layoutOf(root: HTMLElement) {
   const panel = root.querySelector('.verse-detail, .sky-side');
   const sheet = panel?.matches('.mobile-bottom-sheet, .is-sheet') ?? false;
   const size = panel?.getBoundingClientRect();
+  const rectsOf = (selector: string) =>
+    [...root.querySelectorAll(selector)].map((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left - box.left, r.top - box.top, r.width, r.height] as const;
+    });
+  const panels = rectsOf('.verse-detail, .sky-side, .sky-choice, .sky-made');
   const beside = root.classList.contains('is-beside');
   const card = root.querySelector('.sky-choice')?.getBoundingClientRect();
   return {
@@ -78,10 +78,9 @@ function layoutOf(root: HTMLElement) {
     cardHeight: heightOf('.sky-choice'),
     cardSide: beside && card ? box.right - card.left : 0,
     madeHeight: heightOf('.sky-made'),
-    covers: [...root.querySelectorAll('[data-cover]')].map((el) => {
-      const r = el.getBoundingClientRect();
-      return [r.left - box.left, r.top - box.top, r.width, r.height] as const;
-    }),
+    covers: [...rectsOf('[data-cover], .sky-search'), ...panels],
+    panels,
+    lesson: rectsOf('.sky-lesson')[0] ?? null,
   };
 }
 
@@ -118,7 +117,6 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
-  const lesson = useRef<HTMLDivElement>(null);
   const say = useRef<HTMLParagraphElement>(null);
   const search = useRef<SkySearchRef>(null);
   const sizes = useRef<ResizeObserver | null>(null);
@@ -129,7 +127,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   useLayoutEffect(() => {
     const el = root.current!;
     const unmount = engine.mount(canvas.current!, {
-      tip: tip.current, ring: ring.current, lesson: lesson.current, say: say.current,
+      tip: tip.current, ring: ring.current, say: say.current,
     });
     const measure = () => {
       engine.setLayout(layoutOf(el));
@@ -205,7 +203,6 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const madeLine = made ? engine.own.find((k) => k.line.id === made) : undefined;
   const madeGroup = madeLine && state.groups.find((g) => g.lines.some((l) => l.id === made));
   const opened = open ? state.groups.find((g) => g.key === open) : undefined;
-  const lessonText = ui.lesson === null ? null : LESSONS[ui.lesson];
   const linkFrom = ui.linkFrom === null ? null : verses[ui.linkFrom].id;
 
   return (
@@ -309,19 +306,22 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         </button>
       </div>
 
-      {/* These three ride on the sky: the engine places them. */}
+      {ui.lesson !== null && engine.lessonShown && (
+        <Walkthrough
+          engine={engine}
+          step={ui.lesson}
+          lost={ui.lessonLost}
+          onClose={() => {
+            engine.closeLesson();
+            backToSky();
+          }}
+        />
+      )}
+
+      {/* These two ride on the sky: the engine places them. */}
       <div ref={tip} className="sky-tip" aria-hidden="true" hidden>
         <b className="sky-id" />
         <span />
-      </div>
-      <div ref={lesson} className="sky-lesson" hidden={!lessonText}>
-        {lessonText && (
-          <>
-            <p>{lessonText[0]}</p>
-            <small>{lessonText[1]}</small>
-            {ui.lesson !== 3 && <button type="button" onClick={engine.skipLesson}>Skip</button>}
-          </>
-        )}
       </div>
       <div ref={ring} className="sky-ring">
         {choice && <KindRing engine={engine} choice={choice} width={beside ? width / 2 : width} />}

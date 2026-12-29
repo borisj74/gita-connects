@@ -374,7 +374,8 @@ export class Painter {
       const m = model.weight[i];
       const p = model.phase[i];
       const twinkle = calm ? 1 : 1 + 0.13 * Math.sin((now / 1000) * (0.7 + p) + p * 40);
-      const r = (0.95 + m * 2.7) * zk * (1 + glow[i] * 0.22);
+      // However far out, the faintest star stays big enough to see.
+      const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow[i] * 0.22);
       const a = alpha[i] * twinkle;
       if (a > 0.12) {
         this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a);
@@ -407,6 +408,20 @@ export class Painter {
   }
 
   /* ---------- marks ---------- */
+
+  /** A soft ring around the star to press. `swell` runs from 0 to 1 and back. */
+  pressHere(X: number, Y: number, swell: number): void {
+    const { g } = this;
+    const r = 15 + swell * 4;
+    g.lineWidth = 5;
+    g.strokeStyle = `rgba(${PALE},${0.16 - swell * 0.08})`;
+    g.beginPath();
+    g.arc(X, Y, r, 0, 7);
+    g.stroke();
+    g.lineWidth = 1.6;
+    g.strokeStyle = `rgba(${PALE},${0.95 - swell * 0.4})`;
+    g.stroke();
+  }
 
   private glow(x: number, y: number, r: number, a: number): void {
     const { g } = this;
