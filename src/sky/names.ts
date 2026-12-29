@@ -1,7 +1,8 @@
 import type { SkyEngine } from './engine.js';
 import { chapters } from '../data/index.js';
 import { clamp } from './hit.js';
-import { digits, placeNumbers, SHORT_LINE, SPOTS, spotAt } from './numbers.js';
+import { crosses, curveOf, figureEdge, Gaps, lineEdge, type Box, type Curve } from './lines.js';
+import { digits, leaveLines, placeNumbers, SHORT_LINE, SPOTS, spotAt } from './numbers.js';
 import { DOT, DOT_GAP, fold, LEAST_NAME, nameSize, NUMBER_SIZE, rowsOf, splitDots } from './labels.js';
 
 /** A name on the sky, for finding what is under a press. */
@@ -20,8 +21,18 @@ interface Numbering {
   spots: Int8Array;
 }
 
+/** How far the points of a star reach, as they are drawn. The small ones are plain dots. */
+const pointsOf = (weight: number, zk: number) =>
+  weight > 0.38 ? (0.95 + weight * 2.7) * zk * (weight > 0.62 ? 1.9 + weight * 0.9 : 2 + weight) : 0;
+
 /** The eight places around a star. */
 const AROUND = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
+
+/** Where the name of the reader's own constellation may go, from its lowest star, the best first. */
+const OWN_PLACES = [24, 34, 44, 54, 64, 74].flatMap((dy) => [0, 30, -30, 60, -60, 90, -90].map((dx) => [dx, dy] as const));
+
+/** The air between a word and a line that stops for it. */
+const AIR = 3;
 
 /** Letter sizes to try for verse numbers, the best first. */
 const NUMBER_SIZES = [13, 12, 11, 10];
@@ -29,6 +40,8 @@ const NUMBER_SIZES = [13, 12, 11, 10];
 const EDGE_NAME = 16;
 /** From here every chapter shows all its numbers, however little of the window it fills. */
 const ALL_NUMBERS = 0.6;
+/** From here there is room between the stars for numbers of full size. */
+const ROOMY = 1;
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
 type Taken = (x: number, y: number, w: number, h: number) => boolean;
@@ -52,8 +65,8 @@ interface StarNumber {
   dy: number;
   w: number;
   size: number;
-  /** Joined to its star by a short line. */
-  joined: boolean;
+  /** Which side of its star it stands on. From SHORT_LINE on, a short line joins the two. */
+  spot: number;
 }
 
 interface Theme {
@@ -93,6 +106,7 @@ export class Names {
   private shown: StarNumber[] = [];
   private themes: Theme[] = [];
   private countAt: readonly [number, number] = [0, 0];
+  private countWidth = 0;
   /** The numbers as last worked out at rest, and at what zoom. While the sky moves they stay by their stars. */
   private settled: StarNumber[] = [];
   private settledThemes: Theme[] = [];
@@ -110,6 +124,8 @@ export class Names {
   private readonly beside = new Map<number, [number, number]>();
   /** Where a name was last kept at the edge. */
   private pinned: { chapter: number; x: number; y: number } | null = null;
+  /** From a named constellation's lowest star to its name. */
+  private readonly ownPlaces = new Map<string, readonly [number, number]>();
   private readonly numberings = new Map<number, Numbering>();
   /** Chapters still to be worked out: spread over frames, so that none is slow. */
   private late = false;
@@ -137,12 +153,6 @@ export class Names {
     return w;
   }
 
-  /** Lay the words out and draw them. `still` when nothing on the sky moves. */
-  draw(g: CanvasRenderingContext2D, still = false): void {
-    this.lay(g, still);
-    this.paint(g);
-  }
-
   /** Everything a layout depends on once the sky is at rest. */
   private reasons(): readonly unknown[] {
     const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups } = this.sky;
@@ -164,7 +174,7 @@ export class Names {
     this.titles = [];
     this.tags = [];
     this.late = false;
-    this.ownNames(g, used, taken);
+    this.ownNames(g, used, taken, still);
     if (!sky.focus) this.chapterNames(g, used, taken);
     if ('letterSpacing' in g) g.letterSpacing = '0px';
     if (still) this.verseNumbers(g, used, taken);
@@ -218,26 +228,57 @@ export class Names {
     return !!this.sky.groups.find((q) => q.group.key === target.group)?.stars.some((i) => held.stars.has(i));
   }
 
+  /** How far a name has been carried since it was laid out. */
+  private carried(t: Title): [number, number] {
+    const { heldByName, W, H } = this.sky;
+    const [ax, ay] = this.anchor(t.target);
+    const [dx, dy] = [ax - t.from[0], ay - t.from[1]];
+    if (!t.edge) return [dx, dy];
+    // One at the edge follows only a hand that holds the name itself.
+    if (!heldByName) return [0, 0];
+    return [clamp(t.x + dx, 8, Math.max(8, W - t.w - 8)) - t.x, clamp(t.y + dy, 8, Math.max(8, H - t.h - 8)) - t.y];
+  }
+
+  /** Numbers that no longer fit go as the sky shrinks away from where they were worked out. */
+  private get room(): number {
+    return clamp((this.sky.cam.view.z / this.settledZoom - 0.55) / 0.3, 0, 1);
+  }
+
+  /** The words, for lines to stop at. A gap opens and closes with its word. */
+  gaps(held: Held | null = null, which: 'held' | 'rest' = 'rest'): Gaps {
+    const { sky, room } = this;
+    const { cam, x, y, W, H, hotChapter } = sky;
+    const wanted = (inHand: boolean) => !held || inHand === (which === 'held');
+    const boxes: Box[] = [];
+    const beside = (n: StarNumber | Theme, h: number) => {
+      if (!wanted(!!held && held.stars.has(n.i))) return;
+      const s = (sky.labelRank(n.i) >= 3 ? 1 : room) * (this.fresh.has(n.i) ? this.comeIn : 1);
+      if (s) boxes.push([cam.sx(x[n.i]) + n.dx, cam.sy(y[n.i]) + n.dy, (n.w / 2 + AIR) * s, (h / 2 + AIR) * s]);
+    };
+    for (const n of this.shown) beside(n, digits(n.size));
+    for (const t of this.themes) beside(t, 13);
+    for (const t of this.titles) {
+      if (!wanted(!!held && this.isHeld(t.target, held))) continue;
+      const [dx, dy] = this.carried(t);
+      const middles = 'group' in t.target ? [t.h / 2] : rowsOf(t.rows, t.size).at;
+      middles.forEach((y, n) => boxes.push([t.x + dx + t.w / 2, t.y + dy + y, t.each[n] / 2 + AIR, t.size / 2 + AIR]));
+      if (this.count === null || !('chapter' in t.target) || t.target.chapter !== hotChapter) continue;
+      boxes.push([this.countAt[0] + dx + this.countWidth / 2, this.countAt[1] + dy, this.countWidth / 2 + AIR, 7 + AIR]);
+    }
+    return new Gaps(boxes, W, H);
+  }
+
   /** Draw the words where they were laid out, or have been carried since. `which` leaves out the held ones, or all others. */
   paint(g: CanvasRenderingContext2D, held: Held | null = null, which: 'held' | 'rest' = 'rest'): void {
     const sky = this.sky;
-    const { cam, W, H, x, y, alpha, model, hotChapter } = sky;
+    const { cam, x, y, alpha, model, hotChapter } = sky;
     const wanted = (inHand: boolean) => !held || inHand === (which === 'held');
     const tracks = 'letterSpacing' in g;
     g.textBaseline = 'middle';
     g.textAlign = 'left';
-    const edged = (t: string, px: number, py: number) => {
-      g.lineJoin = 'round';
-      g.lineWidth = 4;
-      g.strokeStyle = 'rgba(12,19,32,.82)';
-      g.strokeText(t, px, py);
-      g.fillText(t, px, py);
-    };
-    const title = (text: string, px: number, py: number, size: number, edge: boolean) => {
+    const title = (text: string, px: number, py: number, size: number) => {
       const { plain: letters, dots } = splitDots(text);
-      // Chapter names are plain letters. Only a name that can land on stars gets a dark edge.
-      if (edge) edged(letters, px, py);
-      else g.fillText(letters, px, py);
+      g.fillText(letters, px, py);
       if (!dots.length) return;
       const chars = [...letters];
       // Right under the letters themselves, wherever this font puts their feet.
@@ -248,39 +289,28 @@ export class Names {
         const b = this.width(g, chars.slice(0, i + 1).join('')) - (tracks ? size * SPACING : 0);
         g.beginPath();
         g.arc(px + (a + b) / 2, py + foot + size * DOT_GAP + r, r, 0, 7);
-        if (edge) g.stroke();
         g.fill();
       }
     };
-    /** How far a name has been carried since it was laid out. */
-    const carried = (t: Title): [number, number] => {
-      const [ax, ay] = this.anchor(t.target);
-      const [dx, dy] = [ax - t.from[0], ay - t.from[1]];
-      if (!t.edge) return [dx, dy];
-      // One at the edge follows only a hand that holds the name itself.
-      if (!sky.heldByName) return [0, 0];
-      return [clamp(t.x + dx, 8, Math.max(8, W - t.w - 8)) - t.x, clamp(t.y + dy, 8, Math.max(8, H - t.h - 8)) - t.y];
-    };
-
     const quiet = sky.pulling || sky.focus !== null;
     for (const t of this.titles) {
       if (!wanted(!!held && this.isHeld(t.target, held))) continue;
       const own = 'group' in t.target;
       const hot = 'chapter' in t.target ? hotChapter === t.target.chapter : sky.hoverGroup === t.target.group;
-      const [dx, dy] = carried(t);
+      const [dx, dy] = this.carried(t);
       const mx = t.x + t.w / 2 + dx;
       const top = t.y + dy;
       this.setTitle(g, t.size, own ? 600 : hot ? 700 : 600);
       if (own) {
         g.globalAlpha = quiet ? 0.3 : 1;
         g.fillStyle = hot ? '#ffffff' : '#f0b79f';
-        title(this.spaced(g, t.rows[0]), t.x + dx, top + t.h / 2, t.size, true);
+        title(this.spaced(g, t.rows[0]), t.x + dx, top + t.h / 2, t.size);
         continue;
       }
       g.globalAlpha = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
       g.fillStyle = hot ? '#fff8ea' : '#f0cfae';
       const { at } = rowsOf(t.rows, t.size);
-      t.rows.forEach((row, n) => title(this.spaced(g, row), mx - t.each[n] / 2, top + at[n], t.size, false));
+      t.rows.forEach((row, n) => title(this.spaced(g, row), mx - t.each[n] / 2, top + at[n], t.size));
       g.globalAlpha = 1;
       if (hot) {
         g.strokeStyle = 'rgba(240,183,159,.9)';
@@ -293,17 +323,16 @@ export class Names {
     }
     if (tracks) g.letterSpacing = '0px';
 
-    // Numbers that no longer fit go as the sky shrinks away from where they were worked out.
-    const room = clamp((cam.view.z / this.settledZoom - 0.55) / 0.3, 0, 1);
+    const { room } = this;
     for (const n of this.shown) {
       if (!wanted(!!held && held.stars.has(n.i))) continue;
       const strong = sky.labelRank(n.i) >= 3;
       // Dimmed with its star while something else is in hand, but still there to read.
-      g.globalAlpha = (strong ? 1 : Math.max(0.42, clamp(alpha[n.i], 0, 1) * 0.78) * room) * (this.fresh.has(n.i) ? this.comeIn : 1);
+      g.globalAlpha = (strong ? 1 : Math.max(0.42, clamp(alpha[n.i], 0, 1) * 0.86) * room) * (this.fresh.has(n.i) ? this.comeIn : 1);
       if (g.globalAlpha === 0) continue;
       const [sx, sy] = [cam.sx(x[n.i]), cam.sy(y[n.i])];
       const [px, py] = [sx + n.dx, sy + n.dy];
-      if (n.joined) {
+      if (n.spot >= SHORT_LINE) {
         g.strokeStyle = 'rgba(236,230,221,.45)';
         g.lineWidth = 0.8;
         g.beginPath();
@@ -314,42 +343,50 @@ export class Names {
       const { id } = model.verses[n.i];
       g.font = `${strong ? 600 : 500} ${n.size}px ${TEXT}`;
       g.fillStyle = strong ? '#fff4e0' : '#ece6dd';
-      edged(id, px - this.width(g, id) / 2, py);
+      g.fillText(id, px - this.width(g, id) / 2, py);
     }
     g.font = `400 13px ${TEXT}`;
     for (const t of this.themes) {
       if (!wanted(!!held && held.stars.has(t.i))) continue;
       const strong = sky.labelRank(t.i) >= 3;
-      g.globalAlpha = (strong ? 1 : clamp(alpha[t.i], 0, 1) * 0.72) * room * (this.fresh.has(t.i) ? this.comeIn : 1);
+      g.globalAlpha = (strong ? 1 : clamp(alpha[t.i], 0, 1) * 0.8) * room * (this.fresh.has(t.i) ? this.comeIn : 1);
       g.fillStyle = '#cfc4b4';
-      edged(model.verses[t.i].theme!, cam.sx(x[t.i]) + t.dx - t.w / 2, cam.sy(y[t.i]) + t.dy);
+      g.fillText(model.verses[t.i].theme!, cam.sx(x[t.i]) + t.dx - t.w / 2, cam.sy(y[t.i]) + t.dy);
     }
     g.globalAlpha = 1;
 
     const counted = this.titles.find((t) => 'chapter' in t.target && t.target.chapter === hotChapter);
     if (this.count && counted && wanted(!!held && this.isHeld(counted.target, held))) {
-      const [dx, dy] = carried(counted);
+      const [dx, dy] = this.carried(counted);
       g.font = `500 13px ${TEXT}`;
       g.fillStyle = '#cfc4b4';
-      edged(this.count, this.countAt[0] + dx, this.countAt[1] + dy);
+      g.fillText(this.count, this.countAt[0] + dx, this.countAt[1] + dy);
     }
     if (!held) this.edgeNumbers(g);
   }
 
   /** The reader's own constellations, under their lowest star. */
-  private ownNames(g: CanvasRenderingContext2D, used: Rect[], taken: Taken): void {
-    const { focus, ui, groups, W, H } = this.sky;
+  private ownNames(g: CanvasRenderingContext2D, used: Rect[], taken: Taken, still: boolean): void {
+    const { focus, ui, groups, W, H, cam, model } = this.sky;
     if (focus || ui.choice) return;
     this.setTitle(g, 16, 600);
     for (const { group } of groups) {
       if (!group.name) continue;
       const target = { group: group.key };
       const from = this.anchor(target);
-      const x = from[0];
-      const y = from[1] + 24;
-      if (y < -40 || y > H + 40 || x < -300 || x > W + 300) continue;
+      if (from[1] < -64 || from[1] > H + 16 || from[0] < -300 || from[0] > W + 300) continue;
       const text = group.name.normalize('NFC').toUpperCase();
       const w = this.titleWidth(g, text);
+      // As near as there is a place without a star in it. While the sky moves it keeps the one it has.
+      let place = this.ownPlaces.get(group.key) ?? [0, 24];
+      if (still) {
+        const clear = ([dx, dy]: readonly [number, number]) => !model.verses.some((_, i) =>
+          Math.abs(cam.sx(this.sky.x[i]) - from[0] - dx) < w / 2 + 4 && Math.abs(cam.sy(this.sky.y[i]) - from[1] - dy) < 13);
+        if (!clear(place)) place = OWN_PLACES.find(clear) ?? OWN_PLACES[0];
+        this.ownPlaces.set(group.key, place);
+      }
+      const x = from[0] + place[0];
+      const y = from[1] + place[1];
       if (taken(x - w / 2, y - 14, w, 28)) continue;
       used.push([x - w / 2 - 6, y - 14, w + 12, 28]);
       this.name({ target, rows: [text], each: [w], x: x - w / 2, y: y - 14, w, h: 28, size: 16, from, edge: false });
@@ -635,7 +672,7 @@ export class Names {
       const w = this.width(g, model.verses[i].id);
       const spots = Array.from({ length: SHORT_LINE }, (_, k) => spotAt(k, sky.taught === i ? 20 : (1 + model.weight[i] * 2.7) * zk, w, digits(13)));
       const [dx, dy] = spots.find((q) => open(i, q[0], q[1], w, digits(13))) ?? spots[0];
-      this.shown.push({ i, dx, dy, w, size: 13, joined: false });
+      this.shown.push({ i, dx, dy, w, size: 13, spot: 0 });
     }
   }
 
@@ -681,9 +718,12 @@ export class Names {
       w: number;
       size: number;
       strong: boolean;
-      joined: boolean;
+      r: number;
+      spot: number;
     }
     const placed: Placed[] = [];
+    /** What was taken before any number: controls and names. */
+    const others = used.length;
     const left: typeof wanted = [];
     let drawn = 0;
     const free = (x: number, y: number, w: number, h: number) =>
@@ -719,7 +759,7 @@ export class Names {
       }
       const [x, y] = at(spot);
       used.push([x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2]);
-      placed.push({ i, id, x, y, w, size, strong, joined: spot >= SHORT_LINE });
+      placed.push({ i, id, x, y, w, size, strong, r, spot });
       return true;
     };
     const settle = () => {
@@ -730,6 +770,9 @@ export class Names {
       const slots = own.map((n) => stars.indexOf(n.i));
       const open = (x: number, y: number, w: number, h: number) =>
         free(x, y, w, h) && !near.some(([a, b]) => Math.abs(a - x) < w / 2 + 1 && Math.abs(b - y) < h / 2 + 1);
+      // Smaller until all of them fit. Close in, where there is room, a few at the window's edge must not shrink the rest.
+      const few = z < ROOMY ? 0 : own.length / 20;
+      let best: { size: number; spots: Int8Array; without: number } | null = null;
       for (const size of [...NUMBER_SIZES, 9].filter((s) => s <= numbering.size)) {
         g.font = `600 ${size}px ${TEXT}`;
         const all = own.map((n) => ({
@@ -739,11 +782,14 @@ export class Names {
           w: this.width(g, model.verses[n.i].id),
         }));
         const spots = placeNumbers(all, size, slots.map((s) => numbering.spots[s]), open);
-        if (spots.includes(-1) && size > 9) continue;
-        numbering.size = size;
-        spots.forEach((spot, k) => (numbering.spots[slots[k]] = spot));
-        return;
+        const without = spots.filter((spot) => spot < 0).length;
+        if (!best || z < ROOMY || without < best.without) best = { size, spots, without };
+        if (without <= few) break;
       }
+      if (!best) return;
+      const { size, spots } = best;
+      numbering.size = size;
+      spots.forEach((spot, k) => (numbering.spots[slots[k]] = spot));
     };
     let settled = false;
     for (const n of wanted) {
@@ -759,6 +805,33 @@ export class Names {
     }
     for (const n of left) if (!place(n, 10)) place(n, 9);
 
+    // Which numbers show is settled. Now those on a line look for a side without one.
+    const lines = this.lines();
+    used.length = others;
+    // Clear of the points of a bright star as well.
+    for (const p of placed) p.r = Math.max(p.r, pointsOf(model.weight[p.i], zk) - 2);
+    const standing = placed.map((p) => ({ x: cam.sx(sky.x[p.i]), y: cam.sy(sky.y[p.i]), r: p.r, w: p.w, h: digits(p.size), spot: p.spot }));
+    const reach = standing.map(({ x, y, r, w, h }): Box => [x, y, r + w + 30, r + h + 30]);
+    const around = reach.map((box) => lines.filter((q) => crosses(q, box)));
+    const stars = reach.map(([x, y, w, h]) =>
+      wanted.filter((n) => Math.abs(n.x - x) < w && Math.abs(n.y - y) < h).map((n) => [n.x, n.y, (1 + model.weight[n.i] * 2.7) * zk * 0.6]));
+    const earlier = new Map(z === this.settledZoom ? this.settled.map((n) => [n.i, n.spot]) : []);
+    leaveLines(
+      standing,
+      (k, x, y) => {
+        const { w, h } = standing[k];
+        return !free(x, y, w, h) || stars[k].some(([a, b, r]) => Math.abs(a - x) < w / 2 + r && Math.abs(b - y) < h / 2 + r);
+      },
+      (k, x, y) => around[k].some((q) => crosses(q, [x, y, standing[k].w / 2 + 2, standing[k].h / 2 + 2])),
+      (k) => earlier.get(placed[k].i) ?? -1,
+    );
+    placed.forEach((p, k) => {
+      const { x, y, r, w, h, spot } = standing[k];
+      const [dx, dy] = spotAt(spot, r, w, h);
+      Object.assign(p, { spot, x: x + dx, y: y + dy });
+      used.push([p.x - w / 2 - 1, p.y - h / 2 - 1, w + 2, h + 2]);
+    });
+
     // What a verse is about goes only where no number has to make way for it.
     const themes: Theme[] = [];
     g.font = `400 13px ${TEXT}`;
@@ -769,7 +842,15 @@ export class Names {
       const w = this.width(g, theme);
       const toRight = p.x >= cam.sx(sky.x[p.i]) - 2;
       const xs = toRight ? [p.x - p.w / 2 + w / 2, p.x + p.w / 2 - w / 2] : [p.x + p.w / 2 - w / 2, p.x - p.w / 2 + w / 2];
-      const at = xs.flatMap((x) => [[x, p.y + 17], [x, p.y - 17]] as const).find(([x, y]) => free(x, y, w, 13));
+      const places = xs.flatMap((x): [number, number][] => [[x, p.y + 17], [x, p.y - 17]]).filter(([x, y]) => free(x, y, w, 13));
+      // Beside the number if that is clear, or on another side of the star. If none is, the line stops for it.
+      const [sx, sy] = [cam.sx(sky.x[p.i]), cam.sy(sky.y[p.i])];
+      for (let spot = 0; spot < SHORT_LINE; spot++) {
+        const [dx, dy] = spotAt(spot, p.r, w, 13);
+        if (free(sx + dx, sy + dy, w, 13)) places.push([sx + dx, sy + dy]);
+      }
+      const offStars = places.filter(([x, y]) => !wanted.some((n) => Math.abs(n.x - x) < w / 2 + 3 && Math.abs(n.y - y) < 10));
+      const at = offStars.find(([x, y]) => !lines.some((q) => crosses(q, [x, y, w / 2 + 2, 8.5]))) ?? offStars[0] ?? places[0];
       if (!at) continue;
       used.push([at[0] - w / 2 - 1, at[1] - 8, w + 2, 16]);
       themes.push({ i: p.i, dx: at[0] - cam.sx(sky.x[p.i]), dy: at[1] - cam.sy(sky.y[p.i]), w });
@@ -783,8 +864,23 @@ export class Names {
     this.themes = this.settledThemes = themes;
     this.settledZoom = z;
     this.shown = this.settled = placed.map((p) => ({
-      i: p.i, dx: p.x - cam.sx(sky.x[p.i]), dy: p.y - cam.sy(sky.y[p.i]), w: p.w, size: p.size, joined: p.joined,
+      i: p.i, dx: p.x - cam.sx(sky.x[p.i]), dy: p.y - cam.sy(sky.y[p.i]), w: p.w, size: p.size, spot: p.spot,
     }));
+  }
+
+  /**
+   * The lines that numbers keep off: the figures of the chapters and the reader's own. Not those that only light up
+   * under the pointer, or numbers would jump with it.
+   */
+  private lines(): Curve[] {
+    const { cam, W, H, model, own, focus } = this.sky;
+    const { z } = cam.view;
+    const here = (i: number) => !focus || focus.at.has(i);
+    return [
+      ...model.links.flatMap((k) =>
+        (focus ? here(k.i) && here(k.j) : k.figure) ? [curveOf(this.sky, k.i, k.j, k.lane, k.figure ? figureEdge(z) : lineEdge(z))] : []),
+      ...own.flatMap((k) => (here(k.i) && here(k.j) ? [curveOf(this.sky, k.i, k.j, k.lane, lineEdge(z))] : [])),
+    ].filter((q) => crosses(q, [W / 2, H / 2, W / 2, H / 2]));
   }
 
   /** How many verses the chapter under the hand has, beside its name. */
@@ -804,6 +900,7 @@ export class Names {
     const at = inside.find(([x, y]) => !taken(x - 2, y - 8, w + 4, 16)) ?? inside[0];
     if (!at) return;
     this.countAt = at;
+    this.countWidth = w;
     this.count = text;
   }
 

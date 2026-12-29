@@ -36,6 +36,93 @@ export function spotAt(spot: number, r: number, w: number, h: number): [number, 
   return [dx * d + lean(dx) * w, dy * d + lean(dy) * h];
 }
 
+/** A number that has its place, beside its star. */
+export interface Standing extends Numbered {
+  h: number;
+  spot: number;
+}
+
+/**
+ * Move numbers that stand on a line, a star or another word to a free side of
+ * their star, where there is one. Each keeps a place whatever happens, so none
+ * is lost. `before` is where a number stood until now: if that is still good,
+ * it stays there.
+ */
+export function leaveLines(
+  all: readonly Standing[],
+  blocked: (k: number, x: number, y: number) => boolean,
+  crossed: (k: number, x: number, y: number) => boolean,
+  before: (k: number) => number = () => -1,
+): void {
+  const at = all.map((n) => spotAt(n.spot, n.r, n.w, n.h));
+  all.forEach((n, k) => (at[k] = [n.x + at[k][0], n.y + at[k][1]]));
+  type Side = readonly [spot: number, x: number, y: number];
+  const sides = new Map<number, Side[]>();
+  /** The good places for a number, the best first. Only one that already stands far off may do so again. */
+  const good = (k: number): Side[] => {
+    let found = sides.get(k);
+    if (!found) {
+      const { x, y, r, w, h, spot } = all[k];
+      const order = Array.from({ length: spot < SHORT_LINE ? SHORT_LINE : SPOTS }, (_, s) => s);
+      const was = before(k);
+      if (was > 0 && was < order.length) order.unshift(...order.splice(was, 1));
+      found = order.flatMap((s): Side[] => {
+        const [dx, dy] = spotAt(s, r, w, h);
+        return blocked(k, x + dx, y + dy) || crossed(k, x + dx, y + dy) ? [] : [[s, x + dx, y + dy]];
+      });
+      sides.set(k, found);
+    }
+    return found;
+  };
+  const meet = (k: number, x: number, y: number, j: number, [a, b]: readonly [number, number] = at[j]) =>
+    Math.abs(a - x) < (all[k].w + all[j].w) / 2 + 2 && Math.abs(b - y) < (all[k].h + all[j].h) / 2 + 2;
+  /** The numbers that could ever meet: those whose stars are close enough. */
+  const reach = (n: Standing) => n.r + GAPS[GAPS.length - 1] + n.h;
+  const near = all.map((a, k) => all.flatMap((b, j) => {
+    const far = reach(a) + reach(b);
+    return j !== k && Math.abs(a.x - b.x) < far + (a.w + b.w) * 1.5 && Math.abs(a.y - b.y) < far + a.h + b.h ? [j] : [];
+  }));
+  const met = (k: number, x: number, y: number) => near[k].filter((j) => meet(k, x, y, j));
+  const put = (k: number, [spot, x, y]: Side) => {
+    all[k].spot = spot;
+    at[k] = [x, y];
+  };
+  const covered = (k: number) => blocked(k, ...at[k]) || met(k, ...at[k]).length > 0;
+  const move = (k: number): boolean => {
+    const places = good(k).map((side) => [side, met(k, side[1], side[2])] as const);
+    const free = places.find(([, others]) => !others.length);
+    if (free) {
+      put(k, free[0]);
+      return true;
+    }
+    // Another number may step aside, if it has a good place too.
+    for (const [side, others] of places) {
+      if (others.length > 1) continue;
+      const [j] = others;
+      const aside = good(j).find(([, x, y]) => !meet(j, x, y, k, [side[1], side[2]]) && met(j, x, y).every((m) => m === k));
+      if (!aside) continue;
+      put(j, aside);
+      put(k, side);
+      return true;
+    }
+    return false;
+  };
+  for (let round = 0, moved = true; moved && round < 3; round++) {
+    moved = false;
+    for (let k = 0; k < all.length; k++) if ((crossed(k, ...at[k]) || covered(k)) && move(k)) moved = true;
+  }
+  // A line can stop for a number, a star can't: any side without one is better.
+  all.forEach((n, k) => {
+    if (!covered(k)) return;
+    for (let spot = 0; spot < SHORT_LINE; spot++) {
+      const [dx, dy] = spotAt(spot, n.r, n.w, n.h);
+      if (blocked(k, n.x + dx, n.y + dy) || met(k, n.x + dx, n.y + dy).length) continue;
+      put(k, [spot, n.x + dx, n.y + dy]);
+      return;
+    }
+  });
+}
+
 /**
  * A spot for each star, or -1 where none was found. `was` is an earlier answer
  * for the same stars: what still fits is kept, so numbers don't jump about.

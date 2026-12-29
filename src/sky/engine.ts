@@ -2017,6 +2017,9 @@ export class SkyEngine {
     const d = this.density;
     const { lifted } = this;
     if (lifted && !this.restGood) this.keepRest(painter, lifted);
+    // The words first find their places, because lines stop for them.
+    if (!lifted) this.names.lay(g, still);
+    painter.gaps = this.names.gaps(lifted, 'held');
     g.setTransform(d, 0, 0, d, 0, 0);
     painter.g = g;
     if (lifted) {
@@ -2077,7 +2080,7 @@ export class SkyEngine {
       painter.pressHere(at[0], at[1], swell);
     }
     if (lifted) this.names.paint(g, lifted, 'held');
-    else this.names.draw(g, still);
+    else this.names.paint(g);
   }
 
   /** The walkthrough's example line is drawing itself: twice, and then it stays. */
@@ -2105,10 +2108,11 @@ export class SkyEngine {
     painter.g = rest;
     rest.drawImage(this.night, 0, 0, this.W, this.H);
     const others = (i: number, j = i) => !lifted.stars.has(i) && !lifted.stars.has(j);
+    this.names.lay(rest, false);
+    painter.gaps = this.names.gaps(lifted, 'rest');
     painter.appLines(others);
     painter.ownLines(0, others);
     painter.stars((i) => others(i));
-    this.names.lay(rest, false);
     this.names.paint(rest, lifted, 'rest');
     this.restGood = true;
   }

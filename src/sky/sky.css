@@ -453,7 +453,7 @@
   white-space: nowrap;
 }
 
-.sky .sky-kinds-list .is-own {
+.sky .sky-kinds-list button.is-own {
   margin-top: 6px;
 }
 

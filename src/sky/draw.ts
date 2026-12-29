@@ -1,14 +1,12 @@
 import type { SkyEngine } from './engine.js';
 import { clamp } from './hit.js';
+import { along, curveOf, figureEdge, Gaps, lineEdge, type Curve } from './lines.js';
 import { ease, mix } from './physics.js';
 
 /**
  * Everything on the canvas except words (see names.ts). Colors follow an old
  * star atlas: warm lines and gold stars on a dark blue night, in both themes.
  */
-
-/** A drawn curve: start, bend, end, and the tip when only part of it is drawn. */
-export type Curve = [number, number, number, number, number, number, number, number];
 
 const PALE = '255,248,234';
 const CIRCLE = '116,164,186';
@@ -85,6 +83,9 @@ const FAR_STARS = Array.from({ length: 12 }, (_, i) => {
   return { x: ((i % 4) + 0.15 + h(1) * 0.7) / 4, y: (Math.floor(i / 4) + 0.15 + h(2) * 0.7) / 3, r: 0.7 + h(3) * 0.4 };
 });
 
+/** Lines fainter than this may pass behind a word. */
+const FAINT = 0.2;
+
 /** Which lines to draw: all of them, or only some, by the two stars they join. */
 export type Pick = (i: number, j: number) => boolean;
 
@@ -96,6 +97,8 @@ const wrap = (v: number, size: number) => ((v % size) + size) % size;
 export class Painter {
   /** What is being drawn on now: the canvas itself or a kept layer. */
   g: CanvasRenderingContext2D;
+  /** Where the words are that lines stop for. */
+  gaps = new Gaps([], 0, 0);
   private readonly light = starlight();
   private readonly haze = milkyWay();
 
@@ -201,39 +204,17 @@ export class Painter {
 
   /* ---------- lines ---------- */
 
-  /** From one star's edge to the other's, the first `part` of the way. */
-  private curveOf(i: number, j: number, lane: number, edge: number, part = 1): Curve {
-    const { cam, x, y } = this.sky;
-    const [bx, by] = this.sky.bendOf(i, j, lane);
-    let gap = edge;
-    let x1 = cam.sx(x[i]);
-    let y1 = cam.sy(y[i]);
-    let x2 = cam.sx(x[j]);
-    let y2 = cam.sy(y[j]);
-    const cx = cam.sx(bx);
-    const cy = cam.sy(by);
-    const d = Math.hypot(x2 - x1, y2 - y1);
-    if (d < gap * 2.4) gap = d * 0.2;
-    const da = Math.hypot(cx - x1, cy - y1) || 1;
-    const db = Math.hypot(cx - x2, cy - y2) || 1;
-    x1 += ((cx - x1) / da) * gap;
-    y1 += ((cy - y1) / da) * gap;
-    x2 += ((cx - x2) / db) * gap;
-    y2 += ((cy - y2) / db) * gap;
-    if (part >= 1) return [x1, y1, cx, cy, x2, y2, x2, y2];
-    const mx = mix(x1, cx, part);
-    const my = mix(y1, cy, part);
-    return [x1, y1, mx, my, x2, y2, mix(mx, mix(cx, x2, part), part), mix(my, mix(cy, y2, part), part)];
-  }
-
-  /** The app's own lines. Those that look the same are drawn in one stroke, which keeps this fast. */
+  /**
+   * The app's own lines. Those that look the same are drawn in one stroke, which keeps this fast.
+   * They stop for words, all but the faintest, which are no trouble behind one.
+   */
   appLines(pick?: Pick): void {
     const { g } = this;
     const { cam, model, W, H, linkAlpha, linkColor, x, y } = this.sky;
     const { z } = cam.view;
     const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
     const hot = this.sky.hotLink;
-    const alike = new Map<string, { style: string; width: number; curves: Curve[]; arrows: boolean }>();
+    const alike = new Map<string, { style: string; width: number; curves: Curve[]; heads: Curve[] }>();
     for (let n = 0; n < model.links.length; n++) {
       const a = linkAlpha[n];
       if (a < 0.012) continue;
@@ -254,13 +235,16 @@ export class Painter {
       const key = `${rgb}|${alpha}|${w}`;
       let same = alike.get(key);
       if (!same) {
-        same = { style: `rgba(${rgb},${alpha})`, width: w, curves: [], arrows: colored && type.directional };
+        same = { style: `rgba(${rgb},${alpha})`, width: w, curves: [], heads: [] };
         alike.set(key, same);
       }
-      same.curves.push(this.curveOf(k.i, k.j, k.lane, k.figure ? 1 + 6.5 * z : 3 + 5 * z));
+      const q = curveOf(this.sky, k.i, k.j, k.lane, k.figure ? figureEdge(z) : lineEdge(z));
+      if (k.figure || a > FAINT) same.curves.push(...this.gaps.pieces(q));
+      else same.curves.push(q);
+      if (colored && type.directional && Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) same.heads.push(q);
     }
     g.lineCap = 'round';
-    alike.forEach(({ style, width: w, curves, arrows }) => {
+    alike.forEach(({ style, width: w, curves, heads }) => {
       g.strokeStyle = style;
       g.lineWidth = w;
       g.beginPath();
@@ -269,9 +253,8 @@ export class Painter {
         g.quadraticCurveTo(q[2], q[3], q[4], q[5]);
       }
       g.stroke();
-      if (!arrows) return;
       g.fillStyle = style;
-      for (const q of curves) if (Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) this.arrow(q, 0.55, 3 + width * 1.5);
+      for (const q of heads) this.arrow(q, [0.55, 0.45, 0.65, 0.35, 0.75], 3 + width * 1.5);
     });
   }
 
@@ -307,11 +290,13 @@ export class Painter {
       }
       if (a < 0.02) continue;
       const w = clamp(1 + z * 0.6, 1.15, 1.9) * (hot === id ? 1.35 : 1);
-      const q = this.curveOf(k.i, k.j, k.lane, 3 + 5 * z, part);
+      const q = curveOf(this.sky, k.i, k.j, k.lane, lineEdge(z), part);
       const { rgb } = k.type;
       g.beginPath();
-      g.moveTo(q[0], q[1]);
-      g.quadraticCurveTo(q[2], q[3], q[6], q[7]);
+      for (const p of this.gaps.pieces(q)) {
+        g.moveTo(p[0], p[1]);
+        g.quadraticCurveTo(p[2], p[3], p[6], p[7]);
+      }
       g.globalCompositeOperation = 'lighter';
       for (const [width, alpha] of [[5, 0.05], [3.2, 0.09], [2.1, 0.13]]) {
         g.strokeStyle = `rgba(${rgb},${alpha * a})`;
@@ -328,12 +313,12 @@ export class Painter {
       if (part < 1) {
         this.glow(q[6], q[7], 26, 1);
       } else if (Math.hypot(q[0] - q[4], q[1] - q[5]) > 26) {
-        const [mx, my] = along(q, 0.5);
+        const middle = this.gaps.clearOf(q, [0.5], w * 2.6);
         g.fillStyle = `rgba(${PALE},${a})`;
-        this.spark(mx, my, w * 2.6, 0.24, 0);
+        if (middle !== null) this.spark(...along(q, middle), w * 2.6, 0.24, 0);
         if (k.type.directional) {
           g.fillStyle = `rgba(${rgb},${a})`;
-          this.arrow(q, 0.66, 3.5 + w);
+          this.arrow(q, [0.66, 0.74, 0.34, 0.26], 3.5 + w);
         }
       }
     }
@@ -466,8 +451,11 @@ export class Painter {
     g.fill();
   }
 
-  private arrow(q: Curve, t: number, s: number): void {
+  /** An arrowhead at the first of these places where no word is in the way. */
+  private arrow(q: Curve, places: readonly number[], s: number): void {
     const { g } = this;
+    const t = this.gaps.clearOf(q, places, s);
+    if (t === null) return;
     const [ax, ay] = along(q, t - 0.02);
     const [bx, by] = along(q, t);
     const w = Math.atan2(by - ay, bx - ax);
@@ -478,13 +466,4 @@ export class Painter {
     g.closePath();
     g.fill();
   }
-}
-
-/** The point `t` of the way along a curve. */
-function along(q: Curve, t: number): [number, number] {
-  const u = 1 - t;
-  return [
-    u * u * q[0] + 2 * u * t * q[2] + t * t * q[4],
-    u * u * q[1] + 2 * u * t * q[3] + t * t * q[5],
-  ];
 }

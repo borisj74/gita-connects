@@ -40,7 +40,10 @@ describe('labels on the sky', () => {
   };
   const draw = () => {
     // Chapters are worked out one per frame.
-    for (let n = 0; n < 20; n++) engine.names.draw(g, true);
+    for (let n = 0; n < 20; n++) {
+      engine.names.lay(g, true);
+      engine.names.paint(g);
+    }
   };
   const labelled = () =>
     new Set(engine.names.tags.flatMap((t) => ('chapter' in t.target ? [t.target.chapter] : [])));

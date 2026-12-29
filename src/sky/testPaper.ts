@@ -1,5 +1,5 @@
 /** For tests: a drawing surface that draws nothing and measures text about as wide as the real fonts. */
-export function paper(count?: (method: string) => void): CanvasRenderingContext2D {
+export function paper(count?: (method: string, args: unknown[], state: Record<string, unknown>) => void): CanvasRenderingContext2D {
   const kept: Record<string, unknown> = { font: '10px x' };
   const answers: Record<string, unknown> = {
     measureText: (text: string) => {
@@ -15,7 +15,7 @@ export function paper(count?: (method: string) => void): CanvasRenderingContext2
     createRadialGradient: () => ({ addColorStop: () => undefined }),
   };
   return new Proxy(kept, {
-    get: (_, key: string) => answers[key] ?? (key in kept ? kept[key] : () => count?.(key)),
+    get: (_, key: string) => answers[key] ?? (key in kept ? kept[key] : (...args: unknown[]) => count?.(key, args, kept)),
     set: (_, key: string, value) => {
       kept[key] = value;
       return true;
