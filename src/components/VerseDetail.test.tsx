@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import VerseDetail from './VerseDetail.js';
 
@@ -73,5 +73,44 @@ describe('the spacing of the verse panel', () => {
       expect(section.children).toHaveLength(1);
       expect(px(section, 'padding-bottom') + px(section, 'margin-bottom')).toBe(0);
     }
+  });
+});
+
+describe('the header of the verse panel', () => {
+  const show = (props: Partial<Parameters<typeof VerseDetail>[0]> = {}) => render(
+    <VerseDetail verseId="18.66" onClose={vi.fn()} networkVerses={new Set()} onAddToNetwork={vi.fn()}
+      onAddSuggestion={vi.fn()} connectedNeighbors={new Set()} onConnectTo={vi.fn()} {...props} />,
+  ).container;
+
+  afterEach(cleanup);
+
+  it.each([false, true])('never shrinks or wraps the verse number, and keeps 12px beside it (phone: %s)', (isMobile) => {
+    const number = show({ isMobile }).querySelector('.vd-id')!;
+    expect(getComputedStyle(number).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(number.parentElement!).flexShrink).toBe('0');
+    if (!isMobile) expect(px(number.parentElement!.parentElement!, 'gap')).toBeGreaterThanOrEqual(12);
+  });
+
+  it('names the buttons for screen readers when only their icons show', () => {
+    const panel = show();
+    for (const text of panel.querySelectorAll<HTMLElement>('.vd-btn-text')) text.style.display = 'none';
+    expect(screen.getByRole('button', { name: 'Add to network' }).title).toBe('Add to network');
+    expect(screen.getByRole('button', { name: 'Connect 18.66 to another verse' }).title).toBe('Connect to…');
+    cleanup();
+    show({ networkVerses: new Set(['18.66']) });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'In network' }).disabled).toBe(true);
+  });
+
+  it('gives the close button its own place in the row on a phone', () => {
+    const panel = show({ isMobile: true });
+    const close = screen.getByRole('button', { name: 'Close panel' });
+    expect(close.parentElement).toBe(panel.querySelector('.mobile-sheet-title-row'));
+    expect(close.previousElementSibling!.className).toBe('vd-actions');
+  });
+
+  it('starts the draft summary label where the titles start', () => {
+    const badge = show({ verseId: '7.19' }).querySelector('.vd-about-badge')!;
+    expect(badge.textContent).toBe('draft summary');
+    expect(px(badge, 'margin-left') + px(badge, 'padding-left')).toBe(0);
   });
 });

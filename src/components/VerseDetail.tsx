@@ -216,9 +216,11 @@ export default function VerseDetail({
       onClick={() => onAddToNetwork(verse.id)}
       onPointerDown={(e) => e.stopPropagation()}
       disabled={inNetwork}
+      aria-label={inNetwork ? 'In network' : 'Add to network'}
+      title={inNetwork ? 'In network' : 'Add to network'}
     >
       {inNetwork ? <Check size={14} /> : <Plus size={14} />}
-      {inNetwork ? 'In network' : 'Add to network'}
+      <span className="vd-btn-text">{inNetwork ? 'In network' : 'Add to network'}</span>
     </button>
   );
 
@@ -229,9 +231,12 @@ export default function VerseDetail({
       onClick={sky ? sky.onConnect : () => setPickingTarget(true)}
       onPointerDown={(e) => e.stopPropagation()}
       aria-label={`Connect ${verse.id} to another verse`}
+      title={sky ? 'Connect to another verse' : 'Connect to…'}
     >
       <Link2 size={14} />
-      {sky ? 'Connect to another verse' : 'Connect to…'}
+      {sky
+        ? <span>Connect<span className="vd-btn-rest"> to another verse</span></span>
+        : <span className="vd-btn-text">Connect to…</span>}
     </button>
   );
 
@@ -501,15 +506,6 @@ export default function VerseDetail({
       <div className={`verse-detail mobile-bottom-sheet ${sheetClassName}`} style={sheetStyle}>
         <div className="bottom-sheet-top" {...grabberProps} aria-label="Drag to resize verse details">
           <div className="bottom-sheet-handle" aria-hidden="true" />
-          <button
-            type="button"
-            className="vd-close mobile-close-button"
-            onClick={onClose}
-            onPointerDown={(e) => e.stopPropagation()}
-            aria-label="Close panel"
-          >
-            <X size={18} />
-          </button>
           <div className="mobile-sheet-header">
             <div className="mobile-sheet-title-row">
               <div className="mobile-sheet-title-meta">
@@ -524,6 +520,15 @@ export default function VerseDetail({
                 {connectButton}
                 {addButton}
               </div>
+              <button
+                type="button"
+                className="vd-close mobile-close-button"
+                onClick={onClose}
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label="Close panel"
+              >
+                <X size={18} />
+              </button>
             </div>
           </div>
           {pager}
