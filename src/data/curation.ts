@@ -7,7 +7,7 @@ import type { Connection, VerseCuration } from '../types.js';
 // hand (regenerate them with scripts/import-verses.mjs instead).
 //
 // Verses absent from this map are uncurated: they still render, and still
-// carry Sanskrit, transliteration and a Vedabase link, but they have
+// carry Sanskrit and transliteration, but they have
 // no theme, no concepts and no connections until someone curates them.
 export const verseCuration: Record<string, VerseCuration> = {
   '2.47': {

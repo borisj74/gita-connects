@@ -29,7 +29,8 @@
 }
 
 .sidebar-wrapper.sidebar-drawer {
-  position: fixed;
+  /* In .app-body rather than the window, so it ends above the book credit. */
+  position: absolute;
   top: 0;
   left: 0;
   bottom: 0;

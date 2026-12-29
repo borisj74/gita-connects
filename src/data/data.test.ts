@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { chapters, verses, connections, vedabaseUrl } from './index.js';
+import { chapters, verses, connections } from './index.js';
+import { vedabasePage } from './vedabase.js';
 import { verseCuration } from './curation.js';
 import { PREDEFINED_CONNECTION_TYPES } from '../connectionTypes.js';
 
@@ -136,20 +137,20 @@ describe('verses', () => {
     }
   });
 
-  it('links every verse to its Vedabase page', () => {
+  it('maps every verse to its page in As It Is', () => {
     for (const verse of verses) {
-      expect(vedabaseUrl(verse), verse.id).toMatch(/^https:\/\/vedabase\.io\/en\/library\/bg\/\d+\/\d+(-\d+)?\/$/);
+      expect(vedabasePage(verse.chapter, verse.verse), verse.id).toMatch(/^\d+\/\d+(-\d+)?$/);
     }
-    const url = (id: string) => vedabaseUrl({ chapter: Number(id.split('.')[0]), verse: Number(id.split('.')[1]) });
-    expect(url('2.47')).toBe('https://vedabase.io/en/library/bg/2/47/');
-    // Verses that share a page on Vedabase.
-    expect(url('1.17')).toBe('https://vedabase.io/en/library/bg/1/16-18/');
-    expect(url('13.10')).toBe('https://vedabase.io/en/library/bg/13/8-12/');
+    const page = (id: string) => vedabasePage(Number(id.split('.')[0]), Number(id.split('.')[1]));
+    expect(page('2.47')).toBe('2/47');
+    // Verses that share a page.
+    expect(page('1.17')).toBe('1/16-18');
+    expect(page('13.10')).toBe('13/8-12');
     // Chapter 1 runs one ahead of As It Is from 1.29.
-    expect(url('1.28')).toBe('https://vedabase.io/en/library/bg/1/28/');
-    expect(url('1.40')).toBe('https://vedabase.io/en/library/bg/1/39/');
-    expect(url('1.47')).toBe('https://vedabase.io/en/library/bg/1/46/');
-    expect(url('1.36')).toBe('https://vedabase.io/en/library/bg/1/32-35/');
+    expect(page('1.28')).toBe('1/28');
+    expect(page('1.40')).toBe('1/39');
+    expect(page('1.47')).toBe('1/46');
+    expect(page('1.36')).toBe('1/32-35');
   });
 
   it('ends 1.20, 1.26 and 1.27 where As It Is does, so the Sanskrit matches the translation', () => {

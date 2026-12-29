@@ -6,6 +6,7 @@ import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
 import BrandLogo, { BrandMark } from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
+import CanvasCredit from './components/CanvasCredit.js';
 import VerseDetail from './components/VerseDetail.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
@@ -836,6 +837,8 @@ function App() {
           />
         )}
       </div>
+
+      <CanvasCredit verseIds={networkVerses} />
 
       {(showSidebarBackdrop || showDetailBackdrop) && (
         <button
