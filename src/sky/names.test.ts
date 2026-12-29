@@ -11,11 +11,10 @@ type Rect = [number, number, number, number];
 /** What the page's own controls cover at each size, as measured in a browser. */
 const controls = (w: number, h: number): Rect[] =>
   w < 700
-    ? [[0, 0, w, 60], [12, h - 121, w - 12, 44], [12, h - 66, 224, 54], [w - 55, h - 55, 44, 44]]
+    ? [[0, 0, w, 60], [12, h - 66, 54, 54], [w / 2 - 78, h - 66, 156, 54], [w - 66, h - 66, 54, 54]]
     : [
         [0, 0, 180, 68], [w / 2 - 190, 12, 380, 44], [w - 408, 12, 392, 44],
-        ...(w >= 1100 ? ([[12, 250, 200, 402], [w / 2 - 112, h - 70, 224, 54]] as Rect[]) : ([[12, h - 121, w - 24, 44], [12, h - 66, 224, 54]] as Rect[])),
-        [w - 160, h - 60, 144, 44],
+        [16, h - 70, 153, 54], [w / 2 - 112, h - 70, 224, 54], [w - 166, h - 70, 150, 54],
       ];
 
 describe('labels on the sky', () => {
@@ -65,6 +64,33 @@ describe('labels on the sky', () => {
     engine.cam.view.z = engine.cam.min;
     draw();
     expect(labelled().size).toBe(18);
+  });
+
+  it.each([[1440, 900], [1280, 720], [1100, 800], [1920, 1080]])('has room for all 18 names in full on the whole sky at %i x %i', (w, h) => {
+    open(w, h);
+    draw();
+    const names = engine.names.tags.filter((t) => 'chapter' in t.target && t.w > 40);
+    expect(names).toHaveLength(18);
+    // The sky stands in the middle, with nothing kept free at the left.
+    expect(engine.cam.sx(engine.cam.box.x)).toBeCloseTo(w / 2, 5);
+  });
+
+  it('keeps names clear of the open panel of kinds, and the sky where it is', () => {
+    open(1440, 900);
+    draw();
+    const view = { ...engine.cam.view };
+    const panel: Rect = [16, 309, 272, 514];
+    const under = () =>
+      engine.names.tags.filter((t) => t.x < panel[0] + panel[2] && t.x + t.w > panel[0] && t.y < panel[1] + panel[3] && t.y + t.h > panel[1]);
+    expect(under().length).toBeGreaterThan(0);
+    engine.showKinds(true);
+    engine.setLayout({
+      panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0,
+      covers: [...controls(1440, 900), panel], panels: [panel], lesson: null,
+    });
+    draw();
+    expect(under()).toEqual([]);
+    expect(engine.cam.view).toEqual(view);
   });
 
   it('turns every name into its number together once names get too small', () => {

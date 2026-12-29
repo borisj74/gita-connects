@@ -47,6 +47,8 @@ export interface SkyUi {
   open: string | null;
   /** Only this kind of line is lit, or only the reader's own. */
   lens: string | null;
+  /** The panel with the kinds of line is open. */
+  kinds: boolean;
   /** The line just drawn, while its note can be added. */
   made: string | null;
   /** The step of the walkthrough. Its card steps aside while something else is open. */
@@ -83,10 +85,8 @@ export interface SkyLayout {
   lesson: Rect | null;
 }
 
-/** Under this width the kinds of line sit in a row at the bottom. */
+/** Under this width the top bar and the controls are smaller, and the kinds of line open as a sheet. */
 export const COMPACT = 1100;
-/** The list of kinds of line at the left of a wide window. */
-const LIST_WIDTH = 214;
 export const LESSON_VERSE = '2.47';
 
 export interface OwnLine {
@@ -194,7 +194,7 @@ export class SkyEngine {
   hoverGroup: string | null = null;
 
   ui: SkyUi = {
-    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, made: null, lesson: null, lessonLost: false,
+    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, kinds: false, made: null, lesson: null, lessonLost: false,
   };
   types: SkyType[] = [];
   /** Average time to work out and draw a frame, in milliseconds. */
@@ -219,6 +219,8 @@ export class SkyEngine {
   private night: HTMLCanvasElement | null = null;
   private rest: HTMLCanvasElement | null = null;
   private restGood = false;
+  /** What is kept changed during a drag, and stars outside the hand are still on their way. */
+  private restMoves = false;
 
   private raf = 0;
   private timer = 0;
@@ -244,6 +246,8 @@ export class SkyEngine {
   private grown = 1;
   private pinch: { d: number; x: number; y: number } | null = null;
   private live: Live | null = null;
+  /** When a press last closed the kinds of line. */
+  private shutAt = -Infinity;
   private lifted: { chapter: number | null; stars: Set<number>; up: number } | null = null;
   /** A line let go in empty sky, on its way back to its star. */
   private back: { star: number; x: number; y: number; t: number } | null = null;
@@ -374,6 +378,8 @@ export class SkyEngine {
       on('wheel', this.wheel, { passive: false }),
       on('dblclick', (e) => {
         const [px, py] = this.local(e);
+        // The first of the two presses only closed the kinds of line.
+        if (performance.now() - this.shutAt < 700) return;
         if (!this.space && this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
           this.cam.fly(this.cam.wx(px), this.cam.wy(py), this.cam.view.z * 1.8, this.calm);
           this.wake();
@@ -388,6 +394,7 @@ export class SkyEngine {
         .catch(() => undefined)
         .then(() => {
           this.names.remeasure();
+          this.restGood = false;
           this.wake();
         });
     }
@@ -421,10 +428,11 @@ export class SkyEngine {
     this.W = w;
     this.H = h;
     this.density = Math.min(2, window.devicePixelRatio || 1);
-    this.sizeCanvas();
+    const emptied = this.sizeCanvas();
     const was = this.tall;
     this.arrange();
     this.measure();
+    if (this.compact && this.ui.kinds && this.ui.panel) this.showKinds(false);
     if (first) {
       const a = this.aim();
       Object.assign(this.cam.view, { cx: a.x, cy: a.y });
@@ -432,6 +440,10 @@ export class SkyEngine {
     } else if (was !== this.tall && !this.focus) this.whole(0);
     else this.cam.view.z = Math.max(this.cam.view.z, this.cam.min);
     this.wake();
+    if (!emptied) return;
+    // Drawn now, not on the next frame, so an empty sky is never seen.
+    cancelAnimationFrame(this.raf);
+    this.frame(performance.now());
   }
 
   setLayout(layout: SkyLayout): void {
@@ -449,13 +461,15 @@ export class SkyEngine {
     this.flyToLesson();
   }
 
-  private sizeCanvas(): void {
-    for (const c of [this.canvas, this.night, this.rest]) {
-      if (!c) continue;
-      c.width = Math.round(this.W * this.density);
-      c.height = Math.round(this.H * this.density);
-    }
+  /** Match the canvas to the window. Returns whether that emptied it: draw it again in the same frame. */
+  private sizeCanvas(): boolean {
+    const { canvas } = this;
+    const w = Math.round(this.W * this.density);
+    const h = Math.round(this.H * this.density);
+    if (!canvas || (canvas.width === w && canvas.height === h)) return false;
+    for (const c of [canvas, this.night, this.rest]) if (c) [c.width, c.height] = [w, h];
     this.restGood = false;
+    return true;
   }
 
   /* ================================================== what is where ================================================== */
@@ -474,7 +488,7 @@ export class SkyEngine {
   }
 
   get lensShown(): string | null {
-    return this.ui.lens ?? this.peek;
+    return this.peek ?? this.ui.lens;
   }
 
   private get pulled(): number | null {
@@ -612,7 +626,7 @@ export class SkyEngine {
     if (compact && W === this.arrangedFor) return;
     this.arrangedFor = W;
     const zoom = (w: number, h: number) =>
-      Math.min((W - (compact ? 0 : LIST_WIDTH)) / w, (H - (compact ? 176 : 134)) / h);
+      Math.min(W / w, (H - (compact ? 142 : 148)) / h);
     const tall = zoom(2230, 3310) > zoom(3300, 2100);
     if (tall === this.tall) return;
     this.tall = tall;
@@ -703,24 +717,19 @@ export class SkyEngine {
     const { compact, W, H, layout, ui } = this;
     // On a small screen the top bar steps aside while a kind of line is chosen.
     const top = !compact ? 64 : ui.choice ? 8 : 60;
-    let bottom = compact ? 116 : 70;
-    let left = 0;
+    // The controls, and room for the name of a chapter that ends right above them.
+    let bottom = compact ? 82 : 84;
     let right = 0;
     if (ui.panel) {
       if (layout.sheetHeight) bottom = layout.sheetHeight;
-      else {
-        right = layout.panelWidth;
-        if (compact) bottom = 76;
-        else left = 200;
-      }
+      else right = layout.panelWidth;
     }
     if (ui.choice && layout.cardSide) {
-      left = 0;
       right = layout.cardSide;
       bottom = 8;
     } else if (ui.choice) bottom = layout.cardHeight + 28;
-    else if (ui.made) bottom += layout.madeHeight + (compact ? 0 : 16);
-    return { x: left, y: top, w: Math.max(120, W - right - left), h: Math.max(120, H - top - bottom) };
+    else if (ui.made) bottom += layout.madeHeight;
+    return { x: 0, y: top, w: Math.max(120, W - right), h: Math.max(120, H - top - bottom) };
   }
 
   /** Where the middle of the view goes. */
@@ -729,15 +738,8 @@ export class SkyEngine {
     return { x: f.x + f.w / 2, y: f.y + f.h / 2 };
   }
 
-  /** Where the whole sky may sit: clear of the list of kinds as well. */
-  private room(): { x: number; y: number; w: number; h: number } {
-    const f = this.free();
-    const x = Math.max(f.x, this.compact ? 0 : LIST_WIDTH);
-    return { x, y: f.y, w: f.x + f.w - x, h: f.h };
-  }
-
   private fitZoom(): number {
-    const f = this.room();
+    const f = this.free();
     const { box } = this.cam;
     return Math.min((f.w - 12) / box.w, (f.h - 12) / box.h, 1);
   }
@@ -745,11 +747,8 @@ export class SkyEngine {
   /** Show the whole sky. */
   whole = (ms?: number): void => {
     this.measure();
-    const f = this.room();
-    const a = this.aim();
-    const z = this.fitZoom();
     const { box } = this.cam;
-    this.cam.fly(box.x - (f.x + f.w / 2 - a.x) / z, box.y - (f.y + f.h / 2 - a.y) / z, z, this.calm, ms);
+    this.cam.fly(box.x, box.y, this.fitZoom(), this.calm, ms);
     this.wake();
   };
 
@@ -822,6 +821,8 @@ export class SkyEngine {
     }
     this.aimStars();
     this.measure();
+    this.restGood = false;
+    this.restMoves = this.lifted !== null;
     if (Object.keys(change).length) this.set(change);
     this.wake();
   }
@@ -851,7 +852,7 @@ export class SkyEngine {
     this.focus = null;
     this.gatherGroup(found);
     this.keyAt = null;
-    this.set({ open: key, panel: null, lens: null, made: null });
+    this.set({ open: key, panel: null, lens: null, kinds: false, made: null });
     this.aimStars();
     this.show(found.stars, 200, 1.25);
     this.say(`Opened ${found.group.name ?? 'constellation'}, ${plural(found.stars.length, 'verse')}`);
@@ -870,9 +871,19 @@ export class SkyEngine {
     this.say(tool === 'move' ? 'Move. Drag a star or a constellation.' : 'Connect. Pull a line from a star.');
   };
 
+  /** Open or close the panel with the kinds of line. The sky stays where it is. */
+  showKinds = (kinds: boolean): void => {
+    if (this.ui.kinds === kinds) return;
+    if (kinds) this.clearHover();
+    else this.peek = null;
+    if (this.canvas) this.canvas.style.cursor = kinds ? 'default' : 'grab';
+    this.set({ kinds });
+  };
+
+  /** Keep one kind lit, or none. */
   setLens = (lens: string | null): void => {
-    this.peek = null;
-    this.set({ lens, panel: this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
+    this.showKinds(false);
+    this.set({ lens, panel: lens !== null && this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
     if (lens !== null && !this.compact && this.cam.view.z > 0.6 && !this.focus) this.whole();
     this.say(lens === null ? 'All lines' : `${lens === 'own' ? 'Your own' : this.typeOf(lens).label} lines only`);
   };
@@ -895,7 +906,7 @@ export class SkyEngine {
       this.aimStars();
     }
     this.clearHover();
-    this.set({ panel: { kind: 'verse', star }, made: null, open: this.focus ? this.ui.open : null });
+    this.set({ panel: { kind: 'verse', star }, made: null, open: this.focus ? this.ui.open : null, ...this.oneSheet() });
     const { view } = this.cam;
     if (go) this.flyTo(star, Math.max(view.z, 0.85));
     else {
@@ -909,7 +920,7 @@ export class SkyEngine {
 
   openLine = (panel: { link: number | null; own: string | null }): void => {
     this.clearHover();
-    this.set({ panel: { kind: 'line', ...panel }, made: null });
+    this.set({ panel: { kind: 'line', ...panel }, made: null, ...this.oneSheet() });
   };
 
   /** Open a line's panel and bring both its verses into view. */
@@ -920,7 +931,12 @@ export class SkyEngine {
     this.show([k.i, k.j]);
   };
 
-  openMine = (): void => this.set({ panel: { kind: 'mine' }, made: null });
+  openMine = (): void => this.set({ panel: { kind: 'mine' }, made: null, ...this.oneSheet() });
+
+  /** On a small screen a panel takes the place of the kinds of line. A wide window has room for both. */
+  private oneSheet(): Partial<SkyUi> {
+    return this.compact ? { kinds: false } : {};
+  }
 
   closePanel = (): void => {
     this.hoverLink = this.hoverOwn = null;
@@ -940,7 +956,7 @@ export class SkyEngine {
 
   /** Pick the other verse by tapping it or searching for it. */
   startLink = (from: number): void => {
-    this.set({ linkFrom: from, panel: null, made: null, tool: 'connect' });
+    this.set({ linkFrom: from, panel: null, kinds: false, made: null, tool: 'connect' });
     this.say(`Choose the verse to join with ${this.model.verses[from].id}`);
   };
 
@@ -952,6 +968,7 @@ export class SkyEngine {
     this.set({
       choice: { from, to, swapped: false, type: null },
       panel: null,
+      kinds: false,
       made: null,
       linkFrom: null,
     });
@@ -1203,7 +1220,10 @@ export class SkyEngine {
     }
     if (this.pointers.size > 2) return;
     const landing = this.land(px, py, touch);
-    const closing = this.ui.choice !== null && !this.space;
+    // With the kinds of line open, a press only closes them.
+    const shut = this.ui.kinds;
+    if (shut) this.shutAt = performance.now();
+    const closing = shut || (this.ui.choice !== null && !this.space);
     this.hold = {
       pointer: e.pointerId,
       drag: closing ? { kind: 'none' } : dragFrom(landing),
@@ -1218,7 +1238,8 @@ export class SkyEngine {
       wy: this.cam.wy(py),
       trail: [],
     };
-    if (closing) this.closeChoice();
+    if (shut) this.showKinds(false);
+    else if (closing) this.closeChoice();
     this.hoverChapter = this.hold.drag.kind === 'chapter' ? this.hold.drag.chapter : null;
   };
 
@@ -1552,9 +1573,8 @@ export class SkyEngine {
   /** The part of the window clear of the page's controls and the walkthrough's card. */
   private clearing(): Rect {
     const f = this.free();
-    const x = Math.max(f.x, this.compact ? 0 : LIST_WIDTH);
     const { lesson } = this.layout;
-    return [x, f.y, f.x + f.w - x, Math.max(80, (lesson ? lesson[1] - 12 : f.y + f.h) - f.y)];
+    return [f.x, f.y, f.w, Math.max(80, (lesson ? lesson[1] - 12 : f.y + f.h) - f.y)];
   }
 
   /** The zoom at which these stars and names fill the clearing, with this much to spare on each side. */
@@ -1586,8 +1606,8 @@ export class SkyEngine {
   private look(px: number, py: number): void {
     this.at = [px, py];
     if (!this.canvas) return;
-    if (this.ui.choice) {
-      this.canvas.style.cursor = this.space ? 'grab' : 'default';
+    if (this.ui.choice || this.ui.kinds) {
+      this.canvas.style.cursor = this.space && !this.ui.kinds ? 'grab' : 'default';
       return;
     }
     const l = this.land(px, py, false);
@@ -1807,7 +1827,7 @@ export class SkyEngine {
     this.lesson = { a, b };
     this.ghost = 0;
     remember(SKY_LESSON_KEY);
-    this.teach(1, { tool: 'connect', lens: null, made: null, panel: null, open: null, linkFrom: null });
+    this.teach(1, { tool: 'connect', lens: null, kinds: false, made: null, panel: null, open: null, linkFrom: null });
   };
 
   /** Close the walkthrough. The view stays where it is. */
@@ -1826,8 +1846,8 @@ export class SkyEngine {
 
   /** The walkthrough's card is on the page: one card at a time, and it waits for the others. */
   get lessonShown(): boolean {
-    const { lesson, panel, choice, made, linkFrom, open } = this.ui;
-    return lesson !== null && !panel && !choice && !made && linkFrom === null && open === null;
+    const { lesson, panel, choice, made, linkFrom, open, kinds } = this.ui;
+    return lesson !== null && !(kinds && this.compact) && !panel && !choice && !made && linkFrom === null && open === null;
   }
 
   /** The verse to press, while the walkthrough points at it. */
@@ -1905,7 +1925,8 @@ export class SkyEngine {
     const { x, y, z, cx, cy } = cam.view;
     const travelled = x !== drawn.x || y !== drawn.y || z !== drawn.z || cx !== drawn.cx || cy !== drawn.cy;
     Object.assign(drawn, cam.view);
-    if (travelled) this.restGood = false;
+    if (travelled || this.restMoves) this.restGood = false;
+    this.restMoves &&= this.lifted !== null && this.othersMove(this.lifted);
     const still = !travelled && !shifting && !cam.flying && began >= this.restAt;
     if (still && this.under && !this.hold) this.look(...this.under);
     if (still) this.under = null;
@@ -1918,6 +1939,8 @@ export class SkyEngine {
     if (this.born.size || this.pulled !== null || this.back || this.showing) changed = true;
 
     if (changed) {
+      // First, because it can empty the canvas.
+      this.adapt(dt);
       this.paint(g, painter, now, frames, still);
       this.placeElements();
       if (this.ui.lesson !== null && !cam.flying && !this.hold) {
@@ -1926,13 +1949,18 @@ export class SkyEngine {
       }
       const spent = performance.now() - began;
       this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
-      this.adapt(dt);
     }
     if (this.raf) return;
     // At rest there is nothing to draw, so nothing runs.
     if (changed || this.woken || !still || (this.hold?.moved && this.live)) this.raf = requestAnimationFrame(this.frame);
     else this.last = 0;
   };
+
+  /** Whether a star or name that is not in the hand is still on its way to its place. */
+  private othersMove({ chapter, stars }: Held): boolean {
+    const name = chapter === null ? -1 : this.nameIndex(chapter);
+    return this.x.some((x, i) => i !== name && !stars.has(i) && (x !== this.tx[i] || this.y[i] !== this.ty[i]));
+  }
 
   /** Every few seconds, one of the stars far behind flickers softly, if the sky is at rest. */
   private nextFlicker(): void {

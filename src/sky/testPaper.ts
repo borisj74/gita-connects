@@ -6,7 +6,7 @@ export function paper(count?: (method: string) => void): CanvasRenderingContext2
       const size = Number(/([\d.]+)px/.exec(String(kept.font))![1]);
       const wide = /[A-Z]/.test(text) ? 0.62 : 0.6;
       return {
-        width: [...text].reduce((w, c) => w + (c === '.' || c === ' ' ? 0.28 : wide) * size, 0),
+        width: [...text].reduce((w, c) => w + (c === '\u200a' ? 0.1 : c === '.' || c === ' ' ? 0.28 : wide) * size, 0),
         actualBoundingBoxDescent: size * 0.35,
       };
     },

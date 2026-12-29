@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronLeft, LayoutGrid, Maximize, Minus, Move, Plus, Redo2, Spline, Undo2, Waypoints,
 } from 'lucide-react';
@@ -9,6 +9,7 @@ import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
 import { ChoiceCard, KindRing } from './ChoiceCard.js';
 import { COMPACT, SkyEngine } from './engine.js';
 import './fonts.js';
+import { Kinds } from './Kinds.js';
 import { KeptField, LinePanel, MyConstellations, NameField } from './panels.js';
 import { Pair, SidePanel, TypeDot, VerseLines } from './parts.js';
 import { SkySearch, type SkySearchRef } from './SkySearch.js';
@@ -19,43 +20,6 @@ import './sky.css';
 
 const NO_VERSES = new Set<string>();
 const nothing = () => {};
-
-/** The kinds of line: how many there are, and a way to see one kind alone. */
-function Kinds({ engine, lens, own }: { engine: SkyEngine; lens: string | null; own: number }) {
-  const counts = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const k of engine.model.links) n.set(k.type, (n.get(k.type) ?? 0) + 1);
-    return n;
-  }, [engine]);
-  const rows = [
-    // The reader's own kinds have no lines of the app's; theirs are counted under Yours.
-    ...engine.types.filter((t) => !t.isCustom).map((t) => ({ ...t, count: counts.get(t.id) ?? 0 })),
-    { id: 'own', label: 'Yours', color: '', count: own, meaning: own ? 'Only the lines you drew.' : 'You have not drawn a line yet.' },
-  ];
-  const lit = rows.find((t) => t.id === lens);
-  return (
-    <nav className="sky-kinds" aria-label="Kinds of line" data-cover>
-      <div>
-        {rows.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={t.id === 'own' ? 'is-own' : ''}
-            aria-pressed={lens === t.id}
-            onClick={() => engine.setLens(lens === t.id ? null : t.id)}
-            onPointerEnter={(e) => e.pointerType !== 'touch' && engine.peekLens(t.id)}
-            onPointerLeave={() => engine.peekLens(null)}
-          >
-            <i style={{ '--c': t.color } as React.CSSProperties} aria-hidden="true" />
-            {t.label}
-            <small>{t.count}</small>
-          </button>
-        ))}
-      </div>
-      {lit && <p>{lit.meaning}</p>}
-    </nav>
-  );
-}
 
 /** What the page's own parts cover, so the sky can keep clear of them. */
 function layoutOf(root: HTMLElement) {
@@ -69,7 +33,7 @@ function layoutOf(root: HTMLElement) {
       const r = el.getBoundingClientRect();
       return [r.left - box.left, r.top - box.top, r.width, r.height] as const;
     });
-  const panels = rectsOf('.verse-detail, .sky-side, .sky-choice, .sky-made');
+  const panels = rectsOf('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-kinds-panel');
   const beside = root.classList.contains('is-beside');
   const card = root.querySelector('.sky-choice')?.getBoundingClientRect();
   return {
@@ -119,6 +83,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const ring = useRef<HTMLDivElement>(null);
   const say = useRef<HTMLParagraphElement>(null);
   const search = useRef<SkySearchRef>(null);
+  const kindsButton = useRef<HTMLButtonElement>(null);
   const sizes = useRef<ResizeObserver | null>(null);
 
   // The reader's own kinds can change under it, from another device.
@@ -151,7 +116,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   useLayoutEffect(() => {
     const el = root.current!;
     engine.setLayout(layoutOf(el));
-    el.querySelectorAll('.verse-detail, .sky-side, .sky-choice, .sky-made, [data-cover]').forEach((part) =>
+    el.querySelectorAll('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-kinds-panel, [data-cover]').forEach((part) =>
       sizes.current?.observe(part),
     );
   }, [engine, ui, state, isMobile, compact, beside]);
@@ -187,9 +152,15 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         search.current?.focus();
         return;
       }
-      // A focused button keeps Enter; a panel or a verse in the card keeps the arrows, to page and scroll.
+      if (e.key === 'Escape' && engine.ui.kinds) {
+        e.preventDefault();
+        engine.showKinds(false);
+        kindsButton.current?.focus();
+        return;
+      }
+      // A focused button keeps Enter; a panel, a list or a verse in the card keeps the arrows, to page and scroll.
       if (e.key === 'Enter' && target?.closest('button')) return;
-      if (e.key.startsWith('Arrow') && target?.closest('.verse-detail, .sky-side, .sky-joined-words')) return;
+      if (e.key.startsWith('Arrow') && target?.closest('.verse-detail, .sky-side, .sky-joined-words, .sky-kinds-panel')) return;
       if (engine.key(e)) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => engine.keyUp(e);
@@ -268,8 +239,6 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         </div>
       </header>
 
-      {!choice && <Kinds engine={engine} lens={ui.lens} own={state.work.lines.length} />}
-
       {opened && !choice && (
         <div className="sky-bar" data-cover>
           <button type="button" className="sky-bar-back" onClick={engine.leaveGroup}>
@@ -293,31 +262,40 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         </div>
       )}
 
-      <div className="sky-modes" role="radiogroup" aria-label="What dragging a star does" data-cover>
-        <button type="button" role="radio" aria-checked={ui.tool === 'connect'} onClick={(e) => take('connect', e.detail)} title="Connect (C)">
-          <Spline size={18} /> Connect
-        </button>
-        <button type="button" role="radio" aria-checked={ui.tool === 'move'} onClick={(e) => take('move', e.detail)} title="Move (M)">
-          <Move size={18} /> Move
-        </button>
-      </div>
-
-      <div className="sky-zoom" data-cover>
-        <button type="button" className="sky-icon-button sky-zoom-step" onClick={() => engine.zoomBy(1 / 1.5)} aria-label="Zoom out">
-          <Minus size={18} />
-        </button>
-        <button type="button" className="sky-icon-button sky-zoom-step" onClick={() => engine.zoomBy(1.5)} aria-label="Zoom in">
-          <Plus size={18} />
-        </button>
-        <button
-          type="button"
-          className="sky-icon-button"
-          onClick={() => (open ? engine.leaveGroup() : engine.whole())}
-          aria-label="Show the whole sky"
-          title="Whole sky (0)"
-        >
-          <Maximize size={18} />
-        </button>
+      <div className="sky-controls">
+        <Kinds
+          engine={engine}
+          open={ui.kinds}
+          lens={ui.lens}
+          own={state.work.lines.length}
+          button={kindsButton}
+          backToSky={backToSky}
+        />
+        <div className="sky-modes" role="radiogroup" aria-label="What dragging a star does" data-cover>
+          <button type="button" role="radio" aria-checked={ui.tool === 'connect'} onClick={(e) => take('connect', e.detail)} title="Connect (C)">
+            <Spline size={18} /> Connect
+          </button>
+          <button type="button" role="radio" aria-checked={ui.tool === 'move'} onClick={(e) => take('move', e.detail)} title="Move (M)">
+            <Move size={18} /> Move
+          </button>
+        </div>
+        <div className="sky-zoom" data-cover>
+          <button type="button" className="sky-icon-button sky-zoom-step" onClick={() => engine.zoomBy(1 / 1.5)} aria-label="Zoom out">
+            <Minus size={18} />
+          </button>
+          <button type="button" className="sky-icon-button sky-zoom-step" onClick={() => engine.zoomBy(1.5)} aria-label="Zoom in">
+            <Plus size={18} />
+          </button>
+          <button
+            type="button"
+            className="sky-icon-button"
+            onClick={() => (open ? engine.leaveGroup() : engine.whole())}
+            aria-label="Show the whole sky"
+            title="Whole sky (0)"
+          >
+            <Maximize size={18} />
+          </button>
+        </div>
       </div>
 
       {ui.lesson !== null && engine.lessonShown && (
@@ -356,7 +334,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         />
       )}
 
-      {madeLine && !choice && !panel && (
+      {madeLine && !choice && !panel && !(ui.kinds && compact) && (
         <section className="sky-card sky-made" aria-label="The line you drew">
           <Pair from={madeLine.line.from} to={madeLine.line.to} directional={madeLine.type.directional}>
             <TypeDot color={madeLine.type.color} />

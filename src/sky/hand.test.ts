@@ -4,11 +4,12 @@ import type { Tool } from './gestures.js';
 import { SkyEngine, type SkyLayout } from './engine.js';
 import { createSkyStore } from './store.js';
 import { paper } from './testPaper.js';
+import { moveChapter } from './work.js';
 
 /** The hand on the sky, with real pointer events and frames, and a surface that draws nothing. */
 describe('the hand on the sky', () => {
   const COVERS: SkyLayout['covers'] = [
-    [0, 0, 180, 68], [530, 12, 380, 44], [1032, 12, 392, 44], [12, 250, 200, 402], [608, 830, 224, 54], [1280, 840, 144, 44],
+    [0, 0, 180, 68], [530, 12, 380, 44], [1032, 12, 392, 44], [16, 830, 153, 54], [608, 830, 224, 54], [1274, 830, 150, 54],
   ];
   const CHAPTER = 12;
   let engine: SkyEngine;
@@ -317,6 +318,136 @@ describe('the hand on the sky', () => {
       expect(under).toEqual([]);
     }
     expect(checked).toBeGreaterThan(2);
+  });
+
+  describe('with the kinds of line open', () => {
+    beforeEach(() => {
+      goTo('middle');
+      engine.showKinds(true);
+      wait(300);
+    });
+
+    it('opens without moving the sky, and still scrolls and zooms', () => {
+      const before = view();
+      engine.showKinds(false);
+      wait(300);
+      engine.showKinds(true);
+      wait(300);
+      expect(view()).toEqual(before);
+      wheel({ deltaX: 20, deltaY: 30 });
+      expect(view().x).toBeGreaterThan(before.x);
+      wheel({ ctrlKey: true, deltaY: -10 });
+      expect(view().z).toBeGreaterThan(before.z);
+      expect(engine.ui.kinds).toBe(true);
+    });
+
+    const places: [string, () => readonly [number, number]][] = [
+      ['a star', () => aStar().place],
+      ['between the stars', () => between().place],
+      ['a name', () => [tag()!.x + tag()!.w / 2, tag()!.y + tag()!.h / 2]],
+      ['empty sky', () => [240, 100]],
+    ];
+    describe.each<Tool>(['connect', 'move'])('with %s', (tool) => {
+      it.each(places)('a press on %s only closes them', (_, place) => {
+        engine.setTool(tool);
+        for (const by of [0, 60]) {
+          engine.showKinds(true);
+          wait(300);
+          const before = view();
+          drag(place(), by, by);
+          expect([engine.ui.kinds, engine.ui.panel, engine.ui.choice, view()]).toEqual([false, null, null, before]);
+          expect([work().chapters, starPlaces(), work().lines]).toEqual([{}, {}, []]);
+        }
+      });
+    });
+
+    it('a double click on the sky does not zoom, and the next one does', () => {
+      const [clientX, clientY] = [240, 100];
+      const twice = () => {
+        drag([clientX, clientY], 0, 0);
+        canvas.dispatchEvent(new MouseEvent('dblclick', { clientX, clientY }));
+        wait(1500);
+      };
+      const { z } = view();
+      fire('pointerdown', clientX, clientY);
+      fire('pointerup', clientX, clientY);
+      canvas.dispatchEvent(new MouseEvent('dblclick', { clientX, clientY }));
+      wait(1500);
+      expect(view().z).toBe(z);
+      twice();
+      expect(view().z).toBeGreaterThan(z);
+    });
+
+    it('steps aside for the card that chooses a kind', () => {
+      engine.openChoice(0, 1);
+      expect(engine.ui.kinds).toBe(false);
+    });
+  });
+
+  it('is never left empty: whatever clears the canvas, the same frame draws it again', () => {
+    // As in a browser, a new size empties the canvas.
+    let empty = false;
+    for (const side of ['width', 'height'] as const) {
+      let size = canvas[side];
+      Object.defineProperty(canvas, side, { get: () => size, set: (v: number) => ([size, empty] = [v, true]) });
+    }
+    const g = (engine as unknown as { painter: { night: () => void } }).painter;
+    const night = g.night.bind(g);
+    g.night = () => {
+      empty = false;
+      night();
+    };
+    engine.resize(1400, 880);
+    expect(empty).toBe(false);
+
+    vi.stubGlobal('devicePixelRatio', 2);
+    engine.resize(1440, 900);
+    expect(canvas.width).toBe(2880);
+    // A slow device: every frame takes 40 ms while the sky is scrolled.
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => setTimeout(() => f(performance.now()), 40));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    for (let k = 0; k < 60 && canvas.width === 2880; k++) {
+      canvas.dispatchEvent(new WheelEvent('wheel', { clientX: 500, clientY: 300, deltaY: 1, cancelable: true }));
+      wait(40);
+      expect(empty).toBe(false);
+    }
+    expect(canvas.width).toBe(2160);
+    wait(3000);
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps one picture of the rest while a constellation is held, and renews it only when its data changes', () => {
+    const keep = vi.spyOn(engine as unknown as { keepRest: () => void }, 'keepRest');
+    engine.store.change((w) => moveChapter(w, 3, [300, 0]));
+    wait(1500);
+    const t = tag()!;
+    const [x, y] = [t.x + t.w / 2, t.y + t.h / 2];
+    const nudge = (n: number) => {
+      for (let k = 0; k < n; k++) {
+        fire('pointermove', x + 40 + (k % 5), y);
+        wait(16);
+      }
+    };
+    fire('pointerdown', x, y);
+    nudge(40);
+    expect(keep).toHaveBeenCalledTimes(1);
+
+    const star = engine.model.chapters[3].stars[0];
+    const was = engine.x[star];
+    engine.undo();
+    nudge(120);
+    // Chapter 3 glides back, and the picture follows it all the way.
+    expect(engine.x[star]).toBeCloseTo(was - 300, 5);
+    const times = keep.mock.calls.length;
+    expect(times).toBeGreaterThan(1);
+    nudge(40);
+    expect(keep).toHaveBeenCalledTimes(times);
+
+    engine.setTypes(PREDEFINED_CONNECTION_TYPES.map((c) => ({ ...c, color: '#00ff00' })));
+    nudge(40);
+    expect(keep.mock.calls.length).toBeGreaterThan(times);
+    expect(keep.mock.calls.length).toBeLessThanOrEqual(times + 2);
+    fire('pointerup', x, y);
   });
 
   it('draws nothing while the sky is at rest', () => {
