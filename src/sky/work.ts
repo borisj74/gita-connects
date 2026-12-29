@@ -177,7 +177,32 @@ function releaseCards(name: NamedSky, left: readonly string[], lines: readonly S
   return gone.size ? { ...name, nodes: name.nodes.filter((n) => !gone.has(n.id)) } : name;
 }
 
-export function removeLine(work: SkyWork, id: string): SkyWork {
+/**
+ * Verses placed by hand stay put when a constellation without a name gets
+ * another key, or part of one is cut off: each piece takes its places along.
+ */
+function keepPlaces(before: SkyWork, after: SkyWork): SkyWork {
+  const was = groupsOf(before).filter((g) => before.gathered[g.key]);
+  if (!was.length) return after;
+  const now = groupsOf(after);
+  const kept = new Set([...now.map((g) => g.key), ...after.names.map((n) => n.id)]);
+  const gathered = Object.fromEntries(Object.entries(after.gathered).filter(([key]) => kept.has(key)));
+  for (const g of now) {
+    if (gathered[g.key]) continue;
+    const from = was.find((w) => w.lines.some((l) => g.lines.some((k) => k.id === l.id)));
+    if (!from) continue;
+    const places = before.gathered[from.key];
+    gathered[g.key] = Object.fromEntries(g.verses.flatMap((v) => (places[v] ? [[v, places[v]]] : [])));
+  }
+  return { ...after, gathered };
+}
+
+export const removeLine = (work: SkyWork, id: string): SkyWork => {
+  const next = cutLine(work, id);
+  return next === work ? work : keepPlaces(work, next);
+};
+
+function cutLine(work: SkyWork, id: string): SkyWork {
   const line = work.lines.find((l) => l.id === id);
   if (!line) return work;
   let lines: readonly SkyLine[] = work.lines.filter((l) => l.id !== id);

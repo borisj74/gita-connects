@@ -8,12 +8,14 @@ import { hasMoves, NAME_MAX, NAMEABLE, NOTE_MAX, type Group } from './work.js';
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Text that is kept when the reader presses Enter or moves on. */
-export function KeptField({ label, placeholder, value, max, className = '', onKeep }: {
+export function KeptField({ label, placeholder, value, max, className = '', required = false, onKeep }: {
   label: string;
   placeholder: string;
   value: string;
   max: number;
   className?: string;
+  /** Left empty, it goes back to what it said. */
+  required?: boolean;
   onKeep: (text: string) => void;
 }) {
   return (
@@ -34,7 +36,9 @@ export function KeptField({ label, placeholder, value, max, className = '', onKe
         }
       }}
       onBlur={(e) => {
-        if (e.currentTarget.value.trim() !== value) onKeep(e.currentTarget.value);
+        const text = e.currentTarget.value.trim();
+        if (required && !text) e.currentTarget.value = value;
+        else if (text !== value) onKeep(text);
       }}
     />
   );
@@ -49,6 +53,7 @@ export function NameField({ engine, group, placeholder }: { engine: SkyEngine; g
       value={group.name ?? ''}
       max={NAME_MAX}
       className="is-name"
+      required
       onKeep={(text) => engine.nameGroup(group.key, text)}
     />
   );

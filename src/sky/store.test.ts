@@ -6,7 +6,7 @@ import { connections } from '../data/index.js';
 import { createSkyStore, type SkyStore } from './store.js';
 import { SKY_KEY } from './keys.js';
 import { isSkyNetwork } from './network.js';
-import { addLine, arrangeGroup, moveChapter, moveStars, removeGroup, setNote } from './work.js';
+import { addLine, arrangeGroup, moveChapter, moveStars, removeGroup, removeLine, setNote } from './work.js';
 
 const made: SkyStore[] = [];
 const open = () => {
@@ -136,6 +136,16 @@ describe('what stays on this device', () => {
     expect(again.lines).toHaveLength(1);
     expect(again.chapters).toEqual({ 6: [50, 60] });
     expect(again.stars).toEqual({ '2.47': [7, 8] });
+  });
+
+  it('keeps verses placed by hand after the first line of a constellation is deleted', () => {
+    localStorage.clear();
+    const s = open();
+    s.change((w) => addLine(addLine(w, line('1.1', '2.1')), line('2.1', '3.1')));
+    s.change((w) => arrangeGroup(w, s.getState().groups[0].key, new Map([['1.1', [0, 0]], ['2.1', [90, 0]], ['3.1', [90, 80]]])));
+    s.change((w) => removeLine(w, line('1.1', '2.1').id));
+    const { work, groups } = open().getState();
+    expect(work.gathered[groups[0].key]).toEqual({ '2.1': [90, 0], '3.1': [90, 80] });
   });
 
   it('leaves nothing behind when all is undone', () => {

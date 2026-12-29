@@ -4,27 +4,7 @@ import { PREDEFINED_CONNECTION_TYPES } from '../connectionTypes.js';
 import { SkyEngine, type SkyLayout } from './engine.js';
 import { digits, placeNumbers, spotAt } from './numbers.js';
 import { createSkyStore } from './store.js';
-
-/** A drawing surface that draws nothing and measures text about as wide as the real fonts. */
-function paper(): CanvasRenderingContext2D {
-  const kept: Record<string, unknown> = { font: '10px x' };
-  return new Proxy(kept, {
-    get: (_, key: string) => {
-      if (key === 'measureText') {
-        return (text: string) => {
-          const size = Number(/([\d.]+)px/.exec(String(kept.font))![1]);
-          const wide = /[A-Z]/.test(text) ? 0.62 : 0.6;
-          return { width: [...text].reduce((w, c) => w + (c === '.' || c === ' ' ? 0.28 : wide) * size, 0), actualBoundingBoxDescent: size * 0.35 };
-        };
-      }
-      return key in kept ? kept[key] : () => undefined;
-    },
-    set: (_, key: string, value) => {
-      kept[key] = value;
-      return true;
-    },
-  }) as unknown as CanvasRenderingContext2D;
-}
+import { paper } from './testPaper.js';
 
 type Rect = [number, number, number, number];
 

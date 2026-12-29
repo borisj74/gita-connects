@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { dragFrom, slop, tapOn, type Landing } from './gestures.js';
+import { dragFrom, slop, tapOn, wheelDoes, type Landing } from './gestures.js';
 
 const land = (l: Partial<Landing>): Landing => ({
   tool: 'connect',
+  space: false,
   touch: false,
   zoom: 1,
   focused: false,
@@ -87,4 +88,26 @@ describe('choosing the second verse by tapping', () => {
 
 it('lets a finger wander further than a mouse before a tap becomes a drag', () => {
   expect(slop(true)).toBeGreaterThan(slop(false));
+});
+
+it('moves the sky from anywhere while Space is down, and a tap does nothing', () => {
+  for (const tool of ['connect', 'move'] as const) {
+    const l = land({ tool, space: true, star: 4, name: { chapter: 9 }, onLetters: true, insideChapter: 2 });
+    expect(dragFrom(l)).toEqual({ kind: 'pan' });
+    expect(tapOn(l)).toEqual({ kind: 'none' });
+  }
+});
+
+describe('the wheel', () => {
+  const step = { deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false };
+
+  it('counts lines and pages as well as pixels', () => {
+    expect(wheelDoes({ ...step, deltaY: 3, deltaMode: 1 }, false, 900)).toEqual({ kind: 'pan', dx: 0, dy: -48 });
+    expect(wheelDoes({ ...step, deltaY: 1, deltaMode: 2 }, false, 900)).toEqual({ kind: 'pan', dx: 0, dy: -900 });
+  });
+
+  it('goes sideways with Shift, also where the browser has turned it already', () => {
+    expect(wheelDoes({ ...step, deltaY: 100, shiftKey: true }, false, 900)).toEqual({ kind: 'pan', dx: -100, dy: 0 });
+    expect(wheelDoes({ ...step, deltaX: 100, shiftKey: true }, false, 900)).toEqual({ kind: 'pan', dx: -100, dy: 0 });
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addLine, EMPTY_WORK, groupsOf, joining, moveChapter, moveStars, nameGroup, NAME_MAX, putBack,
+  addLine, arrangeGroup, EMPTY_WORK, groupsOf, joining, moveChapter, moveStars, nameGroup, NAME_MAX, putBack,
   removeGroup, removeLine, setNote, type SkyWork,
 } from './work.js';
 import * as history from './history.js';
@@ -86,6 +86,36 @@ describe('moves', () => {
     expect(putBack(w)).toMatchObject({ chapters: {}, stars: {} });
     expect(moveChapter(w, 4, [0.01, 0]).chapters).toEqual({});
     expect(putBack(EMPTY_WORK)).toBe(EMPTY_WORK);
+  });
+});
+
+describe('verses placed by hand', () => {
+  const chain = () => draw(EMPTY_WORK, ['1.1', '2.1'], ['2.1', '3.1'], ['3.1', '4.1'], ['4.1', '5.1']);
+  const placed = (w: SkyWork) =>
+    arrangeGroup(w, groupsOf(w)[0].key, new Map(groupsOf(w)[0].verses.map((v, k) => [v, [k * 100, k * 10] as const])));
+
+  it('keep their place when the earliest line goes, though the constellation gets another key', () => {
+    const before = placed(chain());
+    const after = removeLine(before, '1.1>2.1:thematic');
+    const [g] = groupsOf(after);
+    expect(g.key).not.toBe(groupsOf(before)[0].key);
+    expect(after.gathered).toEqual({ [g.key]: { '2.1': [100, 10], '3.1': [200, 20], '4.1': [300, 30], '5.1': [400, 40] } });
+  });
+
+  it('keep it in both pieces when a line in the middle goes, with or without a name', () => {
+    for (const named of [false, true]) {
+      let w = placed(chain());
+      if (named) w = nameGroup(w, groupsOf(w)[0].key, 'Duty', 'n1');
+      w = removeLine(w, '2.1>3.1:thematic');
+      const places = groupsOf(w).map((g) => g.verses.map((v) => w.gathered[g.key][v]));
+      expect(places).toContainEqual([[0, 0], [100, 10]]);
+      expect(places).toContainEqual([[200, 20], [300, 30], [400, 40]]);
+    }
+  });
+
+  it('are forgotten with their last line', () => {
+    const w = placed(draw(EMPTY_WORK, ['1.1', '2.1']));
+    expect(removeLine(w, '1.1>2.1:thematic').gathered).toEqual({});
   });
 });
 

@@ -143,6 +143,26 @@ describe('the sky from the keyboard', () => {
       expect(engine.lessonShown).toBe(true);
     });
 
+    it('brings a name into reach for the second step, also when its card appears while the hand is down', () => {
+      const canvas = document.createElement('canvas');
+      unmount();
+      unmount = engine.mount(canvas, { tip: null, ring: null, say: null });
+      engine.calm = true;
+      engine.openChoice(star(LESSON_VERSE), star('3.19'));
+      engine.preview(PREDEFINED_CONNECTION_TYPES[0].id);
+      engine.draw();
+      const fire = (type: string, x: number, buttons: number) =>
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 400, buttons }));
+      engine.holdSpace(true);
+      fire('pointerdown', 700, 1);
+      fire('pointermove', 760, 1);
+      showCard();
+      const held = { ...engine.cam.view };
+      fire('pointerup', 760, 0);
+      expect(engine.ui.lesson).toBe(2);
+      expect(engine.cam.view).not.toEqual(held);
+    });
+
     it('stays on the first step when no line is drawn', () => {
       engine.openChoice(star(LESSON_VERSE), star('3.19'));
       engine.closeChoice();

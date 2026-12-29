@@ -53,6 +53,28 @@ export const catchReach = (z: number, touch: boolean) => clamp(34 * z, 10, touch
 /** How near a star a press counts as inside its chapter's constellation. */
 export const chapterReach = (z: number) => Math.max(70 * z, 14);
 
+type Point = readonly [x: number, y: number];
+
+const turn = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+
+/** The outline around these points, as a rubber band would lie around them. */
+export function outlineOf(points: readonly Point[]): Point[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: readonly Point[]) => {
+    const out: Point[] = [];
+    for (const p of list) {
+      while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return sorted.length < 3 ? sorted : [...half(sorted), ...half(sorted.reverse())];
+}
+
+/** Whether a point lies within an outline from `outlineOf`. */
+export const within = (outline: readonly Point[], x: number, y: number): boolean =>
+  outline.length > 2 && outline.every((p, k) => turn(p, outline[(k + 1) % outline.length], [x, y]) >= 0);
+
 /** Distance from a point to a curve (start, control, end), or Infinity when clearly away. */
 export function distanceToCurve(
   px: number,
@@ -87,20 +109,21 @@ export function distanceToCurve(
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
 
-/** The name under a press. Small letters still get room to be held: 24 px, or 44 for a finger. */
+/** The room a name gives to hold it, however small its letters. */
+const HOLD = 44;
+
+/** The name under a press: the nearest one, where the room around two of them overlaps. */
 export function tagAt<T extends { x: number; y: number; w: number; h: number }>(
   tags: readonly T[],
   px: number,
   py: number,
-  touch: boolean,
 ): T | null {
-  const least = touch ? 44 : 24;
   let best: T | null = null;
   let nearest = Infinity;
   for (const t of tags) {
     const dx = Math.max(t.x - px, px - t.x - t.w, 0);
     const dy = Math.max(t.y - py, py - t.y - t.h, 0);
-    if (dx > Math.max(8, (least - t.w) / 2) || dy > Math.max(8, (least - t.h) / 2)) continue;
+    if (dx > Math.max(8, (HOLD - t.w) / 2) || dy > Math.max(8, (HOLD - t.h) / 2)) continue;
     const d = Math.hypot(dx, dy);
     if (d < nearest) {
       nearest = d;

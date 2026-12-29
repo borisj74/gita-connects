@@ -1,12 +1,12 @@
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { Camera } from './camera.js';
-import { Painter } from './draw.js';
-import { dragFrom, FAR, slop, tapOn, type Drag, type Landing, type Tool } from './gestures.js';
-import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, starReach, tagAt, tipPlace } from './hit.js';
+import { FLICKER, Painter } from './draw.js';
+import { dragFrom, FAR, onStar, slop, tapOn, wheelDoes, type Drag, type Landing, type Tool } from './gestures.js';
+import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, outlineOf, starReach, tagAt, tipPlace, within } from './hit.js';
 import { SKY_LESSON_KEY } from './keys.js';
 import { likelyPartners } from './likely.js';
 import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.js';
-import { Names } from './names.js';
+import { Names, type Held } from './names.js';
 import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
 import { approach, ease, gather, mix, springAll } from './physics.js';
@@ -98,6 +98,7 @@ export interface OwnLine {
 }
 
 interface Hold {
+  pointer: number;
   drag: Drag | { kind: 'none' };
   landing: Landing;
   /** Where the press began and where it is now. */
@@ -134,6 +135,8 @@ const NONE: Offset = [0, 0];
 const PINK = '240,183,159';
 /** Further out than this the walkthrough's star is too small to press. */
 const LEAST_LESSON = 0.42;
+/** The walkthrough's example line draws itself once and a half: then the whole of it stays. */
+const GHOST_ENDS = 1.6;
 
 const EMPTY_LAYOUT: SkyLayout = { panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0, covers: [], panels: [], lesson: null };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -212,18 +215,33 @@ export class SkyEngine {
   private slowFrames = 0;
   private tall = false;
   private arrangedFor = 0;
-  /** The still parts of the picture, kept while nothing moves. */
-  private under: HTMLCanvasElement | null = null;
-  private over: HTMLCanvasElement | null = null;
-  private layersGood = false;
+  /** The night alone, and the sky without what is in the hand, kept while a constellation is dragged. */
+  private night: HTMLCanvasElement | null = null;
+  private rest: HTMLCanvasElement | null = null;
+  private restGood = false;
 
   private raf = 0;
   private timer = 0;
+  /** When the last frame was, or 0 after a pause. */
   private last = 0;
   private woken = true;
+  /** The view as last drawn, to tell whether the sky has moved. */
+  private readonly drawn = { x: 0, y: 0, z: 0, cx: 0, cy: 0 };
+  private wasStill = false;
+  /** While the hand or a wheel is moving the sky, the time at which it counts as at rest. */
+  private restAt = 0;
+  private flickerRaf = 0;
 
   private pointers = new Map<number, { x: number; y: number; touch: boolean }>();
   private hold: Hold | null = null;
+  private space = false;
+  private ctrl = false;
+  /** Where the pointer is, when it is over the sky. */
+  private at: [number, number] | null = null;
+  /** Where the pointer was when the sky last moved under it. */
+  private under: [number, number] | null = null;
+  /** Safari reports a trackpad pinch by how much it has grown since it began. */
+  private grown = 1;
   private pinch: { d: number; x: number; y: number } | null = null;
   private live: Live | null = null;
   private lifted: { chapter: number | null; stars: Set<number>; up: number } | null = null;
@@ -321,10 +339,18 @@ export class SkyEngine {
     onCalm();
     calm.addEventListener('change', onCalm);
     const onShow = () => {
-      this.last = performance.now();
+      this.last = 0;
       this.wake();
     };
     document.addEventListener('visibilitychange', onShow);
+    // A release that happens elsewhere never gets here.
+    const onLeave = () => {
+      this.ctrl = false;
+      this.holdSpace(false);
+      this.lose(() => true);
+    };
+    window.addEventListener('blur', onLeave);
+    window.addEventListener('pagehide', onLeave);
 
     const on = <K extends keyof HTMLElementEventMap>(name: K, f: (e: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions) => {
       canvas.addEventListener(name, f, options);
@@ -336,13 +362,19 @@ export class SkyEngine {
       on('pointermove', this.moveTo),
       on('pointerup', this.up),
       on('pointercancel', this.up),
+      // The browser took the pointer away without a release.
+      on('lostpointercapture', (e) => this.lose((_, id) => id === e.pointerId)),
+      on('gesturestart' as 'wheel', this.gesture),
+      on('gesturechange' as 'wheel', this.gesture),
+      on('gestureend' as 'wheel', this.gesture),
       on('pointerleave', () => {
+        this.at = null;
         if (!this.pointers.size) this.clearHover();
       }),
       on('wheel', this.wheel, { passive: false }),
       on('dblclick', (e) => {
         const [px, py] = this.local(e);
-        if (this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
+        if (!this.space && this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
           this.cam.fly(this.cam.wx(px), this.cam.wy(py), this.cam.view.z * 1.8, this.calm);
           this.wake();
         }
@@ -361,19 +393,24 @@ export class SkyEngine {
     }
     this.refresh();
     this.wake();
+    this.nextFlicker();
 
     return () => {
       off.forEach((f) => f());
       calm.removeEventListener('change', onCalm);
       document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('blur', onLeave);
+      window.removeEventListener('pagehide', onLeave);
       cancelAnimationFrame(this.raf);
+      cancelAnimationFrame(this.flickerRaf);
       window.clearTimeout(this.timer);
       window.clearTimeout(this.lessonTimer);
       this.raf = this.timer = 0;
       this.drop(true);
       this.pointers.clear();
       this.pinch = null;
-      this.canvas = this.g = this.painter = this.under = this.over = null;
+      this.space = this.ctrl = false;
+      this.canvas = this.g = this.painter = this.night = this.rest = null;
       this.els = { tip: null, ring: null, say: null };
     };
   }
@@ -402,19 +439,23 @@ export class SkyEngine {
     this.covers = layout.covers;
     this.panels = layout.panels;
     this.wake();
-    if (this.lessonFlight && layout.lesson) {
-      this.lessonFlight = false;
-      if (!this.hold) this.flyToLesson();
-    }
+    this.flyWhenFree();
+  }
+
+  /** Show this walkthrough step's example once its card has a place and nothing is held. */
+  private flyWhenFree(): void {
+    if (!this.lessonFlight || !this.layout.lesson || this.hold) return;
+    this.lessonFlight = false;
+    this.flyToLesson();
   }
 
   private sizeCanvas(): void {
-    for (const c of [this.canvas, this.under, this.over]) {
+    for (const c of [this.canvas, this.night, this.rest]) {
       if (!c) continue;
       c.width = Math.round(this.W * this.density);
       c.height = Math.round(this.H * this.density);
     }
-    this.layersGood = false;
+    this.restGood = false;
   }
 
   /* ================================================== what is where ================================================== */
@@ -507,8 +548,26 @@ export class SkyEngine {
   }
 
   /** The star everything else is lit around. */
-  private get centre(): number | null {
+  get centre(): number | null {
     return this.selected ?? this.pulled ?? this.ui.linkFrom ?? this.hover ?? this.keyAt;
+  }
+
+  /** The star a pulled line has caught. */
+  get caught(): number | null {
+    return this.hold?.caught ?? null;
+  }
+
+  /** Whether the hand took hold of a constellation by its name. */
+  get heldByName(): boolean {
+    const { hold } = this;
+    return !!hold?.moved && hold.landing.name !== null && (hold.drag.kind === 'chapter' || hold.drag.kind === 'group');
+  }
+
+  /** The stars that must keep their number, even while the sky moves. */
+  get inHand(): number[] {
+    const { choice } = this.ui;
+    const all = [this.centre, this.caught, this.taught, choice?.from ?? null, choice?.to ?? null];
+    return [...new Set(all.filter((i) => i !== null))];
   }
 
   private neighbours: { of: number; set: Set<number> } | null = null;
@@ -1020,24 +1079,70 @@ export class SkyEngine {
   private chapterAt(px: number, py: number): number | null {
     if (this.focus) return null;
     const i = this.near(px, py, chapterReach(this.cam.view.z));
-    return i === null ? null : this.model.chapterOf[i];
+    return i === null ? this.areaAt(px, py) : this.model.chapterOf[i];
   }
 
-  private nameAt(px: number, py: number, touch = false) {
-    return tagAt(this.names.tags, px, py, touch);
+  /** The chapter whose stars lie all around this point. Where two cross, the one with the nearer star. */
+  private areaAt(px: number, py: number): number | null {
+    const { x, y, model } = this;
+    const wx = this.cam.wx(px);
+    const wy = this.cam.wy(py);
+    let best: number | null = null;
+    let least = Infinity;
+    for (const { number, stars } of model.chapters) {
+      if (!within(outlineOf(stars.map((i) => [x[i], y[i]] as const)), wx, wy)) continue;
+      const d = Math.min(...stars.map((i) => (x[i] - wx) ** 2 + (y[i] - wy) ** 2));
+      if (d < least) [best, least] = [number, d];
+    }
+    return best;
+  }
+
+  /** The part of the window clear of the page's bars, where a name can be kept. */
+  get open(): Rect {
+    const f = this.free();
+    return [f.x, f.y, f.w, f.h];
+  }
+
+  /** The chapter that fills the window, if one does. */
+  get filling(): number | null {
+    if (this.focus || this.ui.choice) return null;
+    const [fx, fy, fw, fh] = this.open;
+    const { cam, model } = this;
+    // The one with the most stars in the window.
+    const count = new Map<number, number>();
+    const edges = new Map<number, [number, number, number, number]>();
+    for (let i = 0; i < model.count; i++) {
+      const x = cam.sx(this.x[i]);
+      const y = cam.sy(this.y[i]);
+      const c = model.chapterOf[i];
+      if (x > fx && x < fx + fw && y > fy && y < fy + fh) count.set(c, (count.get(c) ?? 0) + 1);
+      const e = edges.get(c) ?? [Infinity, -Infinity, Infinity, -Infinity];
+      edges.set(c, [Math.min(e[0], x), Math.max(e[1], x), Math.min(e[2], y), Math.max(e[3], y)]);
+    }
+    const [c] = [...count].reduce<[number, number]>((a, q) => (q[1] > a[1] ? q : a), [0, 0]);
+    if (!c) return null;
+    const [l, r, t, b] = edges.get(c)!;
+    const wide = Math.min(r, fx + fw) - Math.max(l, fx);
+    const high = Math.min(b, fy + fh) - Math.max(t, fy);
+    return wide > fw * 0.55 || high > fh * 0.55 ? c : null;
+  }
+
+  private nameAt(px: number, py: number) {
+    return tagAt(this.names.tags, px, py);
   }
 
   private land(px: number, py: number, touch: boolean): Landing {
-    const tag = this.nameAt(px, py, touch);
+    const tag = this.nameAt(px, py);
     return {
       tool: this.ui.tool,
+      space: this.space,
       touch,
       zoom: this.cam.view.z,
       focused: this.focus !== null,
       linking: this.ui.linkFrom !== null,
       star: this.starAt(px, py, touch),
       name: tag?.target ?? null,
-      onLetters: !!tag && ('group' in tag.target || (px > tag.x && px < tag.x + tag.w && py > tag.y && py < tag.y + tag.h)),
+      onLetters: !!tag && px > tag.x && px < tag.x + tag.w && py > tag.y && py < tag.y + tag.h,
       insideChapter: this.chapterAt(px, py),
     };
   }
@@ -1085,6 +1190,8 @@ export class SkyEngine {
     this.hideTip();
     const touch = e.pointerType === 'touch';
     const [px, py] = this.local(e);
+    // Only fingers come in twos. Any other pointer still here was let go without a word.
+    this.lose((p, id) => id === e.pointerId || !touch || !p.touch || e.isPrimary);
     this.pointers.set(e.pointerId, { x: px, y: py, touch });
     this.wake();
     if (this.pointers.size === 2) {
@@ -1096,8 +1203,9 @@ export class SkyEngine {
     }
     if (this.pointers.size > 2) return;
     const landing = this.land(px, py, touch);
-    const closing = this.ui.choice !== null;
+    const closing = this.ui.choice !== null && !this.space;
     this.hold = {
+      pointer: e.pointerId,
       drag: closing ? { kind: 'none' } : dragFrom(landing),
       landing,
       sx: px, sy: py, px, py,
@@ -1114,11 +1222,21 @@ export class SkyEngine {
     this.hoverChapter = this.hold.drag.kind === 'chapter' ? this.hold.drag.chapter : null;
   };
 
+  /** Forget pointers that will never be let go. What was moved stays moved, and a pulled line goes back. */
+  private lose(gone: (p: { touch: boolean }, id: number) => boolean): void {
+    for (const [id, p] of [...this.pointers]) if (gone(p, id)) this.pointers.delete(id);
+    if (!this.pointers.size) this.pinch = null;
+    const h = this.hold;
+    if (h && !this.pointers.has(h.pointer)) this.drop(h.drag.kind === 'pull', true);
+  }
+
   private moveTo = (e: PointerEvent): void => {
-    const p = this.pointers.get(e.pointerId);
     const [px, py] = this.local(e);
+    // A mouse with no button down is holding nothing, whatever we missed.
+    if (e.pointerType === 'mouse' && !e.buttons) this.lose((q) => !q.touch);
+    const p = this.pointers.get(e.pointerId);
     if (!p) {
-      if (!this.pointers.size && e.pointerType !== 'touch') this.look(px, py);
+      if (!this.pointers.size && e.pointerType !== 'touch' && !e.buttons) this.look(px, py);
       return;
     }
     const dx = px - p.x;
@@ -1135,6 +1253,7 @@ export class SkyEngine {
       this.cam.pan(mx - this.pinch.x, my - this.pinch.y);
       this.cam.zoomAt(mx, my, d / this.pinch.d);
       this.pinch = { d, x: mx, y: my };
+      this.travel();
       return;
     }
     const h = this.hold;
@@ -1148,6 +1267,7 @@ export class SkyEngine {
     h.py = py;
     if (h.drag.kind === 'pan') {
       this.cam.pan(dx, dy);
+      this.travel();
       const now = performance.now();
       h.trail.push([now, px, py]);
       while (h.trail.length > 2 && now - h.trail[0][0] > 90) h.trail.shift();
@@ -1166,21 +1286,71 @@ export class SkyEngine {
     const cancelled = e.type === 'pointercancel';
     this.drop(cancelled);
     if (!h.moved && !cancelled && h.drag.kind !== 'none') this.tap(h);
+    if (h.moved && e.pointerType !== 'touch') this.look(...this.local(e));
+    this.flyWhenFree();
   };
 
   private wheel = (e: WheelEvent): void => {
     e.preventDefault();
-    this.cam.stop();
     const [px, py] = this.local(e);
-    const d = clamp(e.deltaY * (e.deltaMode ? 16 : 1), -160, 160);
-    this.cam.zoomAt(px, py, Math.exp(-d * (e.ctrlKey ? 0.011 : 0.0021)));
-    if (!this.pointers.size) this.look(px, py);
-    this.wake();
+    const does = wheelDoes(e, this.ctrl, this.H);
+    this.cam.stop();
+    if (does.kind === 'zoom') this.cam.zoomAt(px, py, does.by);
+    else this.cam.pan(does.dx, does.dy);
+    this.slideUnder(px, py);
   };
+
+  /** Safari's own events for a pinch on a trackpad. Fingers on a screen are followed as pointers. */
+  private gesture = (e: Event): void => {
+    e.preventDefault();
+    const { scale } = e as Event & { scale: number };
+    const by = e.type === 'gesturestart' ? 1 : scale / this.grown;
+    this.grown = scale;
+    if (this.pointers.size || e.type === 'gestureend') return;
+    const [px, py] = this.local(e as MouseEvent);
+    this.cam.stop();
+    this.cam.zoomAt(px, py, by);
+    this.slideUnder(px, py);
+  };
+
+  /** The sky moves and the pointer doesn't: what it points at is looked up again at rest. */
+  private slideUnder(px: number, py: number): void {
+    this.travel();
+    if (!this.pointers.size) {
+      this.clearHover();
+      this.under = [px, py];
+    }
+    this.wake();
+  }
+
+  /** The hand or a wheel has moved the sky, and may again in a moment. */
+  private travel(): void {
+    this.restAt = performance.now() + 130;
+  }
+
+  /** The Ctrl key itself, to tell it from a pinch. */
+  holdCtrl(down: boolean): void {
+    this.ctrl = down;
+  }
+
+  /** Space pressed, or let go. While it is down every drag moves the sky. */
+  holdSpace(down: boolean): void {
+    if (this.space === down) return;
+    this.space = down;
+    if (this.hold) return;
+    if (this.at) this.look(...this.at);
+  }
 
   /** A press has turned into a drag. */
   private begin(h: Hold): void {
     const { drag } = h;
+    if (this.canvas) this.canvas.style.cursor = drag.kind === 'pull' ? 'crosshair' : drag.kind === 'none' ? 'default' : 'grabbing';
+    if (this.lifted) {
+      // The last one is put down at once.
+      this.lifted = null;
+      this.aimStars();
+    }
+    this.restGood = false;
     // A hand on the sky is done with the note, and the walkthrough goes on.
     if (this.ui.lesson === 2) this.hideMade();
     if (drag.kind === 'pull') {
@@ -1291,7 +1461,7 @@ export class SkyEngine {
   }
 
   /** The hand lets go. `cancelled` keeps nothing: a second finger came down, or the system took the touch. */
-  private drop(cancelled: boolean): void {
+  private drop(cancelled: boolean, lost = false): void {
     const h = this.hold;
     this.hold = null;
     this.hoverChapter = null;
@@ -1307,7 +1477,8 @@ export class SkyEngine {
       return;
     }
     if (drag.kind === 'pan') {
-      if (cancelled || this.calm || h.trail.length < 2) return;
+      this.restAt = 0;
+      if (cancelled || lost || this.calm || h.trail.length < 2) return;
       const a = h.trail[0];
       const b = h.trail[h.trail.length - 1];
       const now = performance.now();
@@ -1413,27 +1584,25 @@ export class SkyEngine {
   /* ---------- the pointer passing over ---------- */
 
   private look(px: number, py: number): void {
-    if (this.ui.choice) return;
-    const linking = this.ui.linkFrom !== null;
-    const star = this.starAt(px, py, false);
-    const tag = star === null || this.cam.view.z < 0.4 ? this.nameAt(px, py) : null;
-    const line = star === null && !tag && !linking ? this.lineAt(px, py) : null;
-    this.hover = tag ? null : star;
-    this.hoverGroup = tag && 'group' in tag.target ? tag.target.group : null;
-    this.hoverChapter =
-      tag && 'chapter' in tag.target
-        ? tag.target.chapter
-        : this.ui.tool === 'move' && this.hover === null && !line
-          ? this.chapterAt(px, py)
-          : null;
+    this.at = [px, py];
+    if (!this.canvas) return;
+    if (this.ui.choice) {
+      this.canvas.style.cursor = this.space ? 'grab' : 'default';
+      return;
+    }
+    const l = this.land(px, py, false);
+    const drag = dragFrom(l);
+    const star = !l.space && onStar(l) ? l.star : null;
+    const name = star === null && !l.space && !l.linking ? l.name : null;
+    const line = star === null && !name && !l.space && !l.linking ? this.lineAt(px, py) : null;
+    this.hover = star;
+    this.hoverGroup = name && 'group' in name ? name.group : null;
+    this.hoverChapter = drag.kind === 'chapter' ? drag.chapter : null;
     this.hoverLink = line?.link ?? null;
     this.hoverOwn = line?.own ?? null;
-    this.canvas!.style.cursor =
-      this.hover !== null
-        ? linking ? 'pointer' : this.ui.tool === 'move' ? 'grab' : 'crosshair'
-        : this.hoverChapter !== null || this.hoverGroup !== null
-          ? 'grab'
-          : line ? 'pointer' : 'default';
+    // An open hand wherever a drag would move something.
+    this.canvas.style.cursor =
+      star !== null && l.linking ? 'pointer' : drag.kind === 'pull' ? 'crosshair' : line && l.tool === 'connect' ? 'pointer' : 'grab';
     if (this.hover !== null) this.tipOn(this.hover, false);
     else if (line) {
       const own = this.own.find((k) => k.line.id === line.own);
@@ -1532,6 +1701,8 @@ export class SkyEngine {
   }
 
   keyUp(e: KeyboardEvent): void {
+    if (e.key === ' ') this.holdSpace(false);
+    if (e.key === 'Control') this.holdCtrl(false);
     if (e.key === 'Shift' || e.key.startsWith('Arrow')) this.endNudge();
   }
 
@@ -1649,6 +1820,7 @@ export class SkyEngine {
 
   private teach(step: LessonStep, change: Partial<SkyUi> = {}): void {
     this.lessonFlight = step !== 3;
+    this.ghost = 0;
     this.set({ ...change, lesson: step, lessonLost: false });
   }
 
@@ -1666,6 +1838,7 @@ export class SkyEngine {
   /** Back to the verse to press. */
   showLesson = (): void => {
     if (this.ui.tool !== 'connect') this.setTool('connect');
+    this.ghost = 0;
     this.set({ lens: null, lessonLost: false });
     this.flyToLesson();
     this.canvas?.focus({ preventScroll: true });
@@ -1706,55 +1879,98 @@ export class SkyEngine {
   /** Something changed: draw again. */
   wake = (): void => {
     this.woken = true;
-    this.layersGood = false;
+    // The next frame draws everything, the flickering star too.
+    cancelAnimationFrame(this.flickerRaf);
+    this.flickerRaf = 0;
     if (!this.g || this.raf) return;
-    window.clearTimeout(this.timer);
     this.raf = requestAnimationFrame(this.frame);
   };
 
   private frame = (now: number): void => {
     this.raf = 0;
-    const { g, painter, calm } = this;
+    const { g, painter, calm, cam, drawn } = this;
     if (!g || !painter || !this.W || document.hidden) return;
     const began = performance.now();
-    const dt = clamp(now - this.last || 16, 1, 48);
+    const dt = this.last ? clamp(now - this.last, 1, 48) : 16.67;
     this.last = now;
     const frames = dt / 16.67;
 
-    let moving = this.woken;
+    let changed = this.woken;
     this.woken = false;
-    if (this.cam.step(dt, this.aim(), calm)) moving = true;
+    cam.step(dt, this.aim(), calm);
     this.carry(frames);
-    if (this.lift(frames)) moving = true;
+    if (this.lift(frames)) changed = true;
     const star = this.hold?.moved && this.hold.drag.kind === 'star' ? this.hold.drag.star : null;
-    if (springAll(this, frames, star, calm)) moving = true;
-    if (this.easeStars(frames)) moving = true;
-    if (this.easeLinks(frames)) moving = true;
-    if (this.hold || this.born.size) moving = true;
-    if (moving) this.layersGood = false;
+    const shifting = springAll(this, frames, star, calm);
+    const { x, y, z, cx, cy } = cam.view;
+    const travelled = x !== drawn.x || y !== drawn.y || z !== drawn.z || cx !== drawn.cx || cy !== drawn.cy;
+    Object.assign(drawn, cam.view);
+    if (travelled) this.restGood = false;
+    const still = !travelled && !shifting && !cam.flying && began >= this.restAt;
+    if (still && this.under && !this.hold) this.look(...this.under);
+    if (still) this.under = null;
+    if (travelled || shifting || still !== this.wasStill) changed = true;
+    this.wasStill = still;
+    if (this.easeStars(frames)) changed = true;
+    if (this.easeLinks(frames)) changed = true;
+    if (this.names.step(frames, calm)) changed = true;
+    // A line in the hand has light running along it, one let go is on its way back, and the walkthrough shows how.
+    if (this.born.size || this.pulled !== null || this.back || this.showing) changed = true;
 
-    this.paint(g, painter, now, frames, moving);
-    this.placeElements();
-
-    if (this.ui.lesson !== null && !this.cam.flying && !this.hold) {
-      const lessonLost = this.isLost();
-      if (lessonLost !== this.ui.lessonLost) this.set({ lessonLost });
+    if (changed) {
+      this.paint(g, painter, now, frames, still);
+      this.placeElements();
+      if (this.ui.lesson !== null && !cam.flying && !this.hold) {
+        const lessonLost = this.isLost();
+        if (lessonLost !== this.ui.lessonLost) this.set({ lessonLost });
+      }
+      const spent = performance.now() - began;
+      this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
+      this.adapt(dt);
     }
-
-    const { choice } = this.ui;
-    const lively = moving || this.woken || choice !== null || this.back !== null || (this.taught !== null && !calm);
-    const spent = performance.now() - began;
-    this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
-    if (moving) this.adapt(dt);
     if (this.raf) return;
-    if (lively) this.raf = requestAnimationFrame(this.frame);
-    else if (!calm) {
-      // At rest only the twinkling is left, and that needs few frames.
-      this.timer = window.setTimeout(() => {
-        if (!this.raf) this.raf = requestAnimationFrame(this.frame);
-      }, 60);
-    }
+    // At rest there is nothing to draw, so nothing runs.
+    if (changed || this.woken || !still || (this.hold?.moved && this.live)) this.raf = requestAnimationFrame(this.frame);
+    else this.last = 0;
   };
+
+  /** Every few seconds, one of the stars far behind flickers softly, if the sky is at rest. */
+  private nextFlicker(): void {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      this.flicker();
+      this.nextFlicker();
+    }, 4000 + Math.random() * 6000);
+  }
+
+  /** Only the few pixels around the star are drawn: what was there is kept and put back. */
+  private flicker(): void {
+    const { g, painter, canvas, W, H, density: d } = this;
+    if (!g || !painter || !canvas || this.calm || this.raf || this.flickerRaf || document.hidden) return;
+    const clear = painter.farStars().filter(([x, y]) =>
+      x > FLICKER && x < W - FLICKER && y > FLICKER && y < H - FLICKER &&
+      this.names.isClear(x, y, FLICKER) && this.near(x, y, FLICKER + 12) === null);
+    if (!clear.length) return;
+    const [x, y, r] = clear[Math.floor(Math.random() * clear.length)];
+    const size = Math.ceil((FLICKER * 2 + 2) * d);
+    const left = Math.round(x * d - size / 2);
+    const top = Math.round(y * d - size / 2);
+    const was = document.createElement('canvas');
+    was.width = was.height = size;
+    was.getContext('2d')!.drawImage(canvas, -left, -top);
+    let began = 0;
+    const draw = (now: number) => {
+      began ||= now;
+      const t = Math.min(1, (now - began) / 1300);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(was, left, top);
+      g.setTransform(d, 0, 0, d, 0, 0);
+      painter.g = g;
+      if (t < 1) painter.flicker(x, y, r, t);
+      this.flickerRaf = t < 1 ? requestAnimationFrame(draw) : 0;
+    };
+    this.flickerRaf = requestAnimationFrame(draw);
+  }
 
   /** On a device that can't keep up, draw fewer pixels. */
   private adapt(dt: number): void {
@@ -1765,20 +1981,28 @@ export class SkyEngine {
     this.sizeCanvas();
   }
 
-  private paint(g: CanvasRenderingContext2D, painter: Painter, now: number, frames: number, moving: boolean): void {
+  private paint(g: CanvasRenderingContext2D, painter: Painter, now: number, frames: number, still: boolean): void {
     const d = this.density;
+    const { lifted } = this;
+    if (lifted && !this.restGood) this.keepRest(painter, lifted);
     g.setTransform(d, 0, 0, d, 0, 0);
     painter.g = g;
-    if (moving) {
+    if (lifted) {
+      // The rest of the sky is one picture, dimmed by laying the night over it.
+      g.drawImage(this.rest!, 0, 0, this.W, this.H);
+      g.globalAlpha = lifted.up * 0.55;
+      g.drawImage(this.night!, 0, 0, this.W, this.H);
+      g.globalAlpha = 1;
+      const held = (i: number, j: number) => lifted.stars.has(i) || lifted.stars.has(j);
+      painter.appLines(held);
+      if (painter.ownLines(frames, held)) this.woken = true;
+      painter.stars((i) => lifted.stars.has(i));
+    } else {
       painter.night();
       painter.appLines();
-    } else {
-      this.keepLayers(painter);
-      painter.g = g;
-      g.drawImage(this.under!, 0, 0, this.W, this.H);
+      if (painter.ownLines(frames)) this.woken = true;
+      painter.stars();
     }
-    if (painter.ownLines(now, frames)) this.woken = true;
-    painter.stars(now);
 
     const h = this.hold;
     if (h?.moved && h.drag.kind === 'pull') {
@@ -1788,7 +2012,7 @@ export class SkyEngine {
     if (choice) {
       const [a, b] = choice.swapped ? [choice.to, choice.from] : [choice.from, choice.to];
       const rgb = choice.type ? this.typeOf(choice.type).rgb : '216,207,195';
-      painter.pulledLine(a, this.cam.sx(this.x[b]), this.cam.sy(this.y[b]), rgb, now);
+      painter.pulledLine(a, this.cam.sx(this.x[b]), this.cam.sy(this.y[b]), rgb, null);
     }
     if (this.back) {
       const { back } = this;
@@ -1797,7 +2021,7 @@ export class SkyEngine {
       else {
         const u = 1 - ease(back.t);
         const px = this.cam.sx(mix(this.x[back.star], back.x, u));
-        painter.pulledLine(back.star, px, this.cam.sy(mix(this.y[back.star], back.y, u)), PINK, now, u);
+        painter.pulledLine(back.star, px, this.cam.sy(mix(this.y[back.star], back.y, u)), PINK, null, u);
       }
     }
     const { lesson, taught } = this;
@@ -1806,42 +2030,55 @@ export class SkyEngine {
       const { a, b } = lesson;
       let u = 1;
       let fade = 1;
-      if (!this.calm) {
-        this.ghost = (this.ghost + frames / 180) % 1;
-        fade = clamp((0.92 - this.ghost) / 0.2, 0, 1) * clamp(this.ghost / 0.1, 0, 1);
-        u = ease(clamp((this.ghost - 0.12) / 0.45, 0, 1));
+      let swell = 0;
+      if (this.showing) {
+        this.ghost = Math.min(GHOST_ENDS, this.ghost + frames / 180);
+        const part = this.ghost % 1;
+        // The second time it stays.
+        fade = clamp(part / 0.1, 0, 1) * (this.ghost < 1 ? clamp((0.92 - part) / 0.2, 0, 1) : 1);
+        u = ease(clamp((part - 0.12) / 0.45, 0, 1));
+        swell = (1 - Math.cos((this.ghost / GHOST_ENDS) * Math.PI * 6)) / 2;
       }
       const at = [this.cam.sx(this.x[a]), this.cam.sy(this.y[a])] as const;
       const to = [this.cam.sx(this.x[b]), this.cam.sy(this.y[b])] as const;
-      painter.pulledLine(a, mix(at[0], to[0], u), mix(at[1], to[1], u), PINK, now, fade * 0.75);
-      painter.pressHere(at[0], at[1], this.calm ? 0 : (1 - Math.cos((now / 1800) * Math.PI * 2)) / 2);
+      painter.pulledLine(a, mix(at[0], to[0], u), mix(at[1], to[1], u), PINK, null, fade * 0.75);
+      painter.pressHere(at[0], at[1], swell);
     }
-    if (moving) this.names.draw(g);
-    else g.drawImage(this.over!, 0, 0, this.W, this.H);
+    if (lifted) this.names.paint(g, lifted, 'held');
+    else this.names.draw(g, still);
   }
 
-  /** Draw the still parts once, while nothing moves. */
-  private keepLayers(painter: Painter): void {
-    if (this.layersGood) return;
+  /** The walkthrough's example line is drawing itself: twice, and then it stays. */
+  private get showing(): boolean {
+    return this.taught !== null && !this.calm && !this.hold && this.ghost < GHOST_ENDS;
+  }
+
+  /** Draw the sky without what is in the hand, once, to use for as long as the view stays. */
+  private keepRest(painter: Painter, lifted: Held): void {
     const make = () => {
       const c = document.createElement('canvas');
       c.width = this.canvas!.width;
       c.height = this.canvas!.height;
       return c;
     };
-    this.under ??= make();
-    this.over ??= make();
+    this.night ??= make();
+    this.rest ??= make();
     const d = this.density;
-    const under = this.under.getContext('2d')!;
-    under.setTransform(d, 0, 0, d, 0, 0);
-    painter.g = under;
+    const night = this.night.getContext('2d')!;
+    night.setTransform(d, 0, 0, d, 0, 0);
+    painter.g = night;
     painter.night();
-    painter.appLines();
-    const over = this.over.getContext('2d')!;
-    over.setTransform(d, 0, 0, d, 0, 0);
-    over.clearRect(0, 0, this.W, this.H);
-    this.names.draw(over, true);
-    this.layersGood = true;
+    const rest = this.rest.getContext('2d')!;
+    rest.setTransform(d, 0, 0, d, 0, 0);
+    painter.g = rest;
+    rest.drawImage(this.night, 0, 0, this.W, this.H);
+    const others = (i: number, j = i) => !lifted.stars.has(i) && !lifted.stars.has(j);
+    painter.appLines(others);
+    painter.ownLines(0, others);
+    painter.stars((i) => others(i));
+    this.names.lay(rest, false);
+    this.names.paint(rest, lifted, 'rest');
+    this.restGood = true;
   }
 
   /** A constellation in the hand rises, and settles when it is put down. */
@@ -1849,8 +2086,11 @@ export class SkyEngine {
     const { lifted, hold } = this;
     if (!lifted) return false;
     const held = !!hold?.moved && (hold.drag.kind === 'chapter' || hold.drag.kind === 'group');
-    lifted.up += ((held ? 1 : 0) - lifted.up) * (this.calm ? 1 : approach(0.18, frames));
-    if (!held && lifted.up < 0.004) this.lifted = null;
+    const goal = held ? 1 : 0;
+    if (held && lifted.up === 1) return false;
+    lifted.up += (goal - lifted.up) * (this.calm ? 1 : approach(0.18, frames));
+    if (Math.abs(goal - lifted.up) < 0.004) lifted.up = goal;
+    if (!held && !lifted.up) this.lifted = null;
     this.aimStars();
     return true;
   }
@@ -1870,12 +2110,14 @@ export class SkyEngine {
       for (const k of this.own) if (lens === 'own' || k.type.id === lens) lit.add(k.i).add(k.j);
       if (lens !== 'own') for (const k of model.links) if (k.type === lens) lit.add(k.i).add(k.j);
     }
-    const lifted = this.lifted && this.lifted.up > 0.05 ? this.lifted.stars : null;
+    const lifted = this.lifted?.stars ?? null;
     const caught = this.hold?.caught ?? null;
     const rate = approach(0.18, frames);
     const outside: [number, number, number, number][] = [];
     let busy = false;
     for (let i = 0; i < model.count; i++) {
+      // The rest of the sky is a kept picture meanwhile.
+      if (lifted && !lifted.has(i)) continue;
       let a = 0.92;
       let b = 0;
       if (focus) {
@@ -1904,10 +2146,8 @@ export class SkyEngine {
         b = Math.max(b, 0.45);
       }
       if (lifted) {
-        if (lifted.has(i)) {
-          a = 1;
-          b = Math.max(b, 0.6);
-        } else a *= 0.4;
+        a = 1;
+        b = Math.max(b, 0.6);
       }
       if (i === caught) b = 1.3;
       if (Math.abs(a - alpha[i]) + Math.abs(b - glow[i]) > 0.02) busy = true;
@@ -1959,11 +2199,12 @@ export class SkyEngine {
     const centre = this.centre;
     const chapter = this.hotChapter;
     const hot = this.hotLink;
-    const lifted = this.lifted && this.lifted.up > 0.05 ? this.lifted.stars : null;
+    const lifted = this.lifted?.stars ?? null;
     const rate = approach(0.2, frames);
     let busy = false;
     for (let n = 0; n < model.links.length; n++) {
       const k = model.links[n];
+      if (lifted && !lifted.has(k.i) && !lifted.has(k.j)) continue;
       const inside = model.chapterOf[k.i] === model.chapterOf[k.j];
       let a = k.figure ? 0.78 : inside ? clamp(z * 0.2, 0.05, 0.16) : clamp(z * 0.06, 0.018, 0.045);
       let c = 0;
@@ -1987,8 +2228,8 @@ export class SkyEngine {
       }
       if (n === hot) a = c = 1;
       if (lifted) {
-        const ends = Number(lifted.has(k.i)) + Number(lifted.has(k.j));
-        a = ends === 2 ? (k.figure ? 1 : a) : ends === 1 ? 0.12 : a * 0.35;
+        if (!lifted.has(k.i) || !lifted.has(k.j)) a = 0.12;
+        else if (k.figure) a = 1;
       }
       if (Math.abs(a - linkAlpha[n]) + Math.abs(c - linkColor[n]) > 0.01) busy = true;
       linkAlpha[n] += (a - linkAlpha[n]) * rate;

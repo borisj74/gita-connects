@@ -172,7 +172,16 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         else engine.undo();
         return;
       }
+      if (e.key === 'Control') engine.holdCtrl(true);
       if (e.metaKey || e.ctrlKey) return;
+      if (e.key === ' ') {
+        // A focused button keeps Space, and a panel too, to page through it, unless the pointer is on the sky.
+        if (target?.closest('button, a, summary, [role="button"], [role="radio"], [role="option"]')) return;
+        if (target?.closest('.verse-detail, .sky-side, .sky-joined-words') && !canvas.current?.matches(':hover')) return;
+        e.preventDefault();
+        engine.holdSpace(true);
+        return;
+      }
       if (e.key === '/') {
         e.preventDefault();
         search.current?.focus();
@@ -195,6 +204,11 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const { verses } = engine.model;
   const { choice, panel, made, open } = ui;
   const backToSky = () => canvas.current?.focus({ preventScroll: true });
+  /** Clicked with a pointer, a tool button hands the keyboard back to the sky, so that Space is ready to use. */
+  const take = (tool: 'connect' | 'move', clicks: number) => {
+    engine.setTool(tool);
+    if (clicks) backToSky();
+  };
   const closePanel = () => {
     engine.closePanel();
     backToSky();
@@ -216,7 +230,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         className="sky-canvas"
         tabIndex={0}
         role="application"
-        aria-label="Night sky of the Bhagavad Gita. Arrow keys move between verses, Enter opens one, C connects, M moves, slash searches."
+        aria-label="Night sky of the Bhagavad Gita. Arrow keys move between verses, Enter opens one, C connects, M moves, slash searches. Scroll, or hold Space and drag, to move the sky."
       />
 
       <header className="sky-top">
@@ -280,10 +294,10 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
       )}
 
       <div className="sky-modes" role="radiogroup" aria-label="What dragging a star does" data-cover>
-        <button type="button" role="radio" aria-checked={ui.tool === 'connect'} onClick={() => engine.setTool('connect')} title="Connect (C)">
+        <button type="button" role="radio" aria-checked={ui.tool === 'connect'} onClick={(e) => take('connect', e.detail)} title="Connect (C)">
           <Spline size={18} /> Connect
         </button>
-        <button type="button" role="radio" aria-checked={ui.tool === 'move'} onClick={() => engine.setTool('move')} title="Move (M)">
+        <button type="button" role="radio" aria-checked={ui.tool === 'move'} onClick={(e) => take('move', e.detail)} title="Move (M)">
           <Move size={18} /> Move
         </button>
       </div>

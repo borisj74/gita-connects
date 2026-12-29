@@ -76,16 +76,20 @@ function milkyWay(): HTMLCanvasElement {
   return c;
 }
 
-/** Faint dust behind the verses: four brightnesses of tiny specks. */
-const DUST = [260, 140, 80, 40].map((n, q) =>
-  Array.from({ length: n }, (_, i) => {
-    const h = (k: number) => {
-      const s = Math.sin((i + q * 300) * 12.9898 + k * 78.233) * 43758.5453;
-      return s - Math.floor(s);
-    };
-    return [h(1), h(2), h(4) > 0.8 ? 1.6 : 1.1] as const;
-  }),
-);
+/** A few small stars far behind the verses: one in each part of the window, by share of its size. */
+const FAR_STARS = Array.from({ length: 12 }, (_, i) => {
+  const h = (k: number) => {
+    const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  return { x: ((i % 4) + 0.15 + h(1) * 0.7) / 4, y: (Math.floor(i / 4) + 0.15 + h(2) * 0.7) / 3, r: 0.7 + h(3) * 0.4 };
+});
+
+/** Which lines to draw: all of them, or only some, by the two stars they join. */
+export type Pick = (i: number, j: number) => boolean;
+
+/** How far a flickering star's light reaches, in pixels. */
+export const FLICKER = 9;
 
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
@@ -119,20 +123,35 @@ export class Painter {
     const px = clamp((view.x - box.x) / box.w, -0.5, 0.5) * (w - W) * 0.9;
     const py = clamp((view.y - box.y) / box.h, -0.5, 0.5) * Math.min(w - H, W * 0.3) * 0.9;
     g.drawImage(this.haze, (W - w) / 2 - px, (H - w) / 2 - py, w, w);
-    DUST.forEach((specks, q) => {
-      g.fillStyle = `rgba(214,200,164,${0.16 + q * 0.12})`;
+    g.fillStyle = 'rgba(198,212,232,.5)';
+    this.farStars().forEach(([x, y, r]) => {
       g.beginPath();
-      for (const [x, y, size] of specks) {
-        g.rect(
-          wrap(x * 1.2 * W - view.x * view.z * 0.12, W * 1.2),
-          wrap(y * 1.2 * H - view.y * view.z * 0.12, H * 1.2),
-          size,
-          size,
-        );
-      }
+      g.arc(x, y, r, 0, 7);
       g.fill();
     });
     this.circles();
+  }
+
+  /** Where the far stars are now. They slide a little as the sky moves, and one that leaves comes back opposite. */
+  farStars(): [x: number, y: number, r: number][] {
+    const { W, H, cam } = this.sky;
+    const { x, y, z } = cam.view;
+    return FAR_STARS.map((s) => [
+      wrap(s.x * (W + 20) - x * z * 0.12, W + 20) - 10,
+      wrap(s.y * (H + 20) - y * z * 0.12, H + 20) - 10,
+      s.r,
+    ]);
+  }
+
+  /** A far star, brighter for a moment. `t` runs from 0 to 1. */
+  flicker(x: number, y: number, r: number, t: number): void {
+    const { g } = this;
+    const a = Math.sin(Math.PI * t) ** 2 * (0.75 + 0.25 * Math.cos(t * Math.PI * 6));
+    this.glow(x, y, FLICKER, a * 0.7);
+    g.fillStyle = `rgba(${PALE},${a * 0.8})`;
+    g.beginPath();
+    g.arc(x, y, r * (1 + a * 0.4), 0, 7);
+    g.fill();
   }
 
   /** The circles of a star map. They move with the sky and stop nothing: chapters lie across them. */
@@ -208,7 +227,7 @@ export class Painter {
   }
 
   /** The app's own lines. Those that look the same are drawn in one stroke, which keeps this fast. */
-  appLines(): void {
+  appLines(pick?: Pick): void {
     const { g } = this;
     const { cam, model, W, H, linkAlpha, linkColor, x, y } = this.sky;
     const { z } = cam.view;
@@ -219,6 +238,7 @@ export class Painter {
       const a = linkAlpha[n];
       if (a < 0.012) continue;
       const k = model.links[n];
+      if (pick && !pick(k.i, k.j)) continue;
       const x1 = cam.sx(x[k.i]);
       const x2 = cam.sx(x[k.j]);
       const y1 = cam.sy(y[k.i]);
@@ -256,7 +276,7 @@ export class Painter {
   }
 
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
-  ownLines(now: number, frames: number): boolean {
+  ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
     const { cam, own, born, calm, focus, selected, lensShown, pulling } = this.sky;
     const { z } = cam.view;
@@ -264,6 +284,7 @@ export class Painter {
     let busy = false;
     g.lineCap = 'round';
     for (const k of own) {
+      if (pick && !pick(k.i, k.j)) continue;
       const id = k.line.id;
       let a = 1;
       if (lensShown !== null && lensShown !== 'own' && k.type.id !== lensShown) a = 0.12;
@@ -314,25 +335,25 @@ export class Painter {
           g.fillStyle = `rgba(${rgb},${a})`;
           this.arrow(q, 0.66, 3.5 + w);
         }
-        if (!calm && a > 0.9) {
-          const [lx, ly] = along(q, (now / 2600 + k.i * 0.13) % 1);
-          this.glow(lx, ly, 9, 0.55);
-        }
       }
     }
     return busy;
   }
 
-  /** The line in the hand: light running from a star to (X, Y), swinging a little as it is pulled. */
-  pulledLine(from: number, X: number, Y: number, rgb: string, now: number, fade = 1, swing: readonly [number, number] = [0, 0]): void {
+  /**
+   * A line from a star to (X, Y). In the hand, with `now`, light runs along it and it
+   * swings a little as it is pulled. Without, it is still.
+   */
+  pulledLine(from: number, X: number, Y: number, rgb: string, now: number | null, fade = 1, swing: readonly [number, number] = [0, 0]): void {
     const { g } = this;
-    const { cam, x, y, calm } = this.sky;
+    const { cam, x, y } = this.sky;
+    const alive = now !== null && !this.sky.calm;
     const x1 = cam.sx(x[from]);
     const y1 = cam.sy(y[from]);
     const dx = X - x1;
     const dy = Y - y1;
     const d = Math.hypot(dx, dy) || 1;
-    const sag = calm
+    const sag = !alive
       ? 0
       : Math.sin(now / 420) * Math.min(7, d * 0.03) +
         clamp(((swing[0] * dy - swing[1] * dx) / d) * cam.view.z * -1.1, -46, 46);
@@ -351,7 +372,7 @@ export class Painter {
     g.strokeStyle = `rgba(${PALE},${fade})`;
     g.lineWidth = 1.1;
     g.stroke();
-    if (!calm) {
+    if (alive) {
       for (let q = 0; q < 4; q++) {
         const [lx, ly] = along([x1, y1, mx, my, X, Y, X, Y], (now / 1100 + q / 4) % 1);
         this.glow(lx, ly, 8, 0.6 * fade);
@@ -363,20 +384,20 @@ export class Painter {
 
   /* ---------- stars ---------- */
 
-  stars(now: number): void {
+  stars(pick?: (i: number) => boolean): void {
     const { g } = this;
-    const { cam, model, x, y, W, H, alpha, glow, flare, calm, focus } = this.sky;
+    const { cam, model, x, y, W, H, alpha, glow, flare, focus } = this.sky;
     const zk = clamp(cam.view.z ** 0.42, 0.55, 1.7);
     for (let i = 0; i < model.count; i++) {
+      if (pick && !pick(i)) continue;
       const X = cam.sx(x[i]);
       const Y = cam.sy(y[i]);
       if (X < -60 || Y < -60 || X > W + 60 || Y > H + 60) continue;
       const m = model.weight[i];
       const p = model.phase[i];
-      const twinkle = calm ? 1 : 1 + 0.13 * Math.sin((now / 1000) * (0.7 + p) + p * 40);
       // However far out, the faintest star stays big enough to see.
       const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow[i] * 0.22);
-      const a = alpha[i] * twinkle;
+      const a = alpha[i];
       if (a > 0.12) {
         this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a);
       }

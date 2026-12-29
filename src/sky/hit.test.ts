@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { catchReach, distanceToCurve, nearestStar, screenX, screenY, starReach, tagAt, tipPlace, worldX, worldY, type View } from './hit.js';
+import { catchReach, distanceToCurve, nearestStar, outlineOf, screenX, screenY, starReach, tagAt, tipPlace, within, worldX, worldY, type View } from './hit.js';
 
 const view: View = { x: 100, y: 50, z: 0.5, cx: 400, cy: 300 };
 const stars = { x: [100, 140, 1000], y: [50, 50, 1000], weight: [0, 0, 1] };
@@ -51,22 +51,21 @@ describe('distanceToCurve', () => {
 
 describe('tagAt', () => {
   const tag = { x: 100, y: 100, w: 8, h: 14 };
-  const reach = (touch: boolean, step: [number, number]) => {
+  const reach = (step: [number, number]) => {
     let n = 0;
-    while (tagAt([tag], 104 + step[0] * n, 107 + step[1] * n, touch)) n++;
+    while (tagAt([tag], 104 + step[0] * n, 107 + step[1] * n)) n++;
     return n - 1;
   };
 
-  it('gives small letters 24 px to hold, and 44 for a finger', () => {
+  it('gives small letters 44 px each way to hold', () => {
     for (const step of [[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]) {
-      expect(reach(false, step)).toBeGreaterThanOrEqual(12);
-      expect(reach(true, step)).toBeGreaterThanOrEqual(22);
+      expect(reach(step)).toBeGreaterThanOrEqual(22);
     }
   });
 
   it('takes the nearer of two names', () => {
     const other = { ...tag, y: 130 };
-    expect(tagAt([tag, other], 104, 125, true)).toBe(other);
+    expect(tagAt([tag, other], 104, 125)).toBe(other);
   });
 });
 
@@ -82,5 +81,19 @@ describe('tipPlace', () => {
         }
       }
     }
+  });
+});
+
+describe('the area some stars cover', () => {
+  const outline = outlineOf([[0, 0], [100, 0], [50, 40], [100, 100], [0, 100], [50, 50]]);
+
+  it('reaches from star to star, with none in the middle', () => {
+    expect(outline).toHaveLength(4);
+    expect(within(outline, 90, 50)).toBe(true);
+    expect(within(outline, 101, 50)).toBe(false);
+  });
+
+  it('is nothing for fewer than three', () => {
+    expect(within(outlineOf([[0, 0], [10, 10]]), 5, 5)).toBe(false);
   });
 });
