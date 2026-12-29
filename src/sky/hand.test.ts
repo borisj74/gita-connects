@@ -118,6 +118,8 @@ describe('the hand on the sky', () => {
   });
   afterEach(() => {
     unmount();
+    // Only now: a frame that is still waiting must be cancelled by the clock that made it.
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -369,13 +371,50 @@ describe('the hand on the sky', () => {
         wait(1500);
       };
       const { z } = view();
-      fire('pointerdown', clientX, clientY);
-      fire('pointerup', clientX, clientY);
+      const click = () => {
+        fire('pointerdown', clientX, clientY);
+        fire('pointerup', clientX, clientY);
+      };
+      click();
+      click();
       canvas.dispatchEvent(new MouseEvent('dblclick', { clientX, clientY }));
       wait(1500);
       expect(view().z).toBe(z);
       twice();
       expect(view().z).toBeGreaterThan(z);
+      // Also right after a press that closed them.
+      goTo('middle');
+      engine.showKinds(true);
+      click();
+      wait(100);
+      click();
+      click();
+      canvas.dispatchEvent(new MouseEvent('dblclick', { clientX, clientY }));
+      wait(1500);
+      expect(view().z).toBeGreaterThan(z);
+    });
+
+    it('a press that closes them stops no flight, keeps the keyboard on its star and saves nothing', () => {
+      engine.showKinds(false);
+      const press = (key: string, more: KeyboardEventInit = {}) => engine.key(new KeyboardEvent('keydown', { key, ...more }));
+      engine.setTool('move');
+      press('ArrowRight');
+      wait(1000);
+      const on = engine.centre;
+      expect(on).not.toBeNull();
+      press('ArrowRight', { shiftKey: true });
+      engine.zoomBy(1.5);
+      const { z } = view();
+      wait(50);
+      engine.showKinds(true);
+      drag([240, 100]);
+      wait(1000);
+      expect(view().z).toBeCloseTo(z * 1.5, 5);
+      expect(engine.centre).toBe(on);
+      expect(starPlaces()).toEqual({});
+      // The key let go is what keeps the move.
+      engine.keyUp(new KeyboardEvent('keyup', { key: 'Shift' }));
+      expect(Object.keys(starPlaces())).toHaveLength(1);
     });
 
     it('steps aside for the card that chooses a kind', () => {
@@ -413,7 +452,6 @@ describe('the hand on the sky', () => {
     }
     expect(canvas.width).toBe(2160);
     wait(3000);
-    vi.unstubAllGlobals();
   });
 
   it('keeps one picture of the rest while a constellation is held, and renews it only when its data changes', () => {

@@ -108,11 +108,13 @@ function KindsPanel({ engine, rows, lens, takeFocus, onPick, onClose }: {
   onClose: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  /** The row under the pointer, or the one the keyboard is on. */
   const [at, setAt] = useState<string | null>(null);
-  const point = (id: string | null) => {
-    setAt(id);
-    engine.peekLens(id);
+  /** The row under the pointer and the one the keyboard is on. Whichever came last shows, and the other when it goes. */
+  const rowsAt = useRef<{ over: string | null; on: string | null }>({ over: null, on: null });
+  const point = (change: { over?: string | null; on?: string | null }) => {
+    const { over, on } = Object.assign(rowsAt.current, change);
+    setAt(over ?? on);
+    engine.peekLens(over ?? on);
   };
 
   useEffect(() => {
@@ -148,8 +150,8 @@ function KindsPanel({ engine, rows, lens, takeFocus, onPick, onClose }: {
           ref={list}
           className="sky-kinds-list"
           onKeyDown={onKeyDown}
-          onPointerLeave={() => point(null)}
-          onBlur={() => point(null)}
+          onPointerLeave={() => point({ over: null })}
+          onBlur={() => point({ on: null })}
         >
           {rows.map((t) => (
             <button
@@ -159,8 +161,8 @@ function KindsPanel({ engine, rows, lens, takeFocus, onPick, onClose }: {
               aria-pressed={lens === t.id}
               aria-description={t.meaning}
               onClick={(e) => onPick(t.id, e.detail)}
-              onPointerEnter={(e) => e.pointerType !== 'touch' && point(t.id)}
-              onFocus={() => point(t.id)}
+              onPointerEnter={(e) => e.pointerType !== 'touch' && point({ over: t.id })}
+              onFocus={() => point({ over: null, on: t.id })}
             >
               <Sample id={t.id} color={t.color} />
               {t.label}

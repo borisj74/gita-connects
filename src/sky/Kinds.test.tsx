@@ -107,6 +107,20 @@ describe('the Connections button', () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it('goes back to the row the keyboard is on when the pointer leaves', async () => {
+    const user = userEvent.setup();
+    act(() => button().focus());
+    await user.keyboard('{Enter}');
+    await user.hover(row('Goal'));
+    expect(engine.lensShown).toBe('goal');
+    await user.unhover(row('Goal'));
+    expect([engine.lensShown, meaning()]).toEqual(['sequential', expect.stringMatching(/next verse/)]);
+    // The keyboard moves on while the pointer rests on a row.
+    await user.hover(row('Goal'));
+    await user.keyboard('{ArrowDown}');
+    expect(engine.lensShown).toBe('thematic');
+  });
+
   it('closes on Escape from the sky too', async () => {
     const user = userEvent.setup();
     await user.click(button());

@@ -246,8 +246,8 @@ export class SkyEngine {
   private grown = 1;
   private pinch: { d: number; x: number; y: number } | null = null;
   private live: Live | null = null;
-  /** When a press last closed the kinds of line. */
-  private shutAt = -Infinity;
+  /** Presses on the sky since one closed the kinds of line. */
+  private sinceShut = Infinity;
   private lifted: { chapter: number | null; stars: Set<number>; up: number } | null = null;
   /** A line let go in empty sky, on its way back to its star. */
   private back: { star: number; x: number; y: number; t: number } | null = null;
@@ -378,8 +378,8 @@ export class SkyEngine {
       on('wheel', this.wheel, { passive: false }),
       on('dblclick', (e) => {
         const [px, py] = this.local(e);
-        // The first of the two presses only closed the kinds of line.
-        if (performance.now() - this.shutAt < 700) return;
+        // The first of these two presses only closed the kinds of line.
+        if (this.sinceShut === 1) return;
         if (!this.space && this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
           this.cam.fly(this.cam.wx(px), this.cam.wy(py), this.cam.view.z * 1.8, this.calm);
           this.wake();
@@ -1201,15 +1201,23 @@ export class SkyEngine {
       // The pointer has already gone.
     }
     this.canvas.focus({ preventScroll: true });
-    this.cam.stop();
-    this.endNudge();
-    this.keyAt = null;
-    this.hideTip();
     const touch = e.pointerType === 'touch';
     const [px, py] = this.local(e);
     // Only fingers come in twos. Any other pointer still here was let go without a word.
     this.lose((p, id) => id === e.pointerId || !touch || !p.touch || e.isPrimary);
     this.pointers.set(e.pointerId, { x: px, y: py, touch });
+    this.sinceShut++;
+    if (this.ui.kinds) {
+      // This press only closes the kinds of line: it takes hold of nothing, and stops nothing.
+      this.sinceShut = 0;
+      this.showKinds(false);
+      this.canvas.style.cursor = 'default';
+      return;
+    }
+    this.cam.stop();
+    this.endNudge();
+    this.keyAt = null;
+    this.hideTip();
     this.wake();
     if (this.pointers.size === 2) {
       // A second finger means pinch: whatever the first one had begun is let go, unsaved.
@@ -1220,10 +1228,7 @@ export class SkyEngine {
     }
     if (this.pointers.size > 2) return;
     const landing = this.land(px, py, touch);
-    // With the kinds of line open, a press only closes them.
-    const shut = this.ui.kinds;
-    if (shut) this.shutAt = performance.now();
-    const closing = shut || (this.ui.choice !== null && !this.space);
+    const closing = this.ui.choice !== null && !this.space;
     this.hold = {
       pointer: e.pointerId,
       drag: closing ? { kind: 'none' } : dragFrom(landing),
@@ -1238,8 +1243,7 @@ export class SkyEngine {
       wy: this.cam.wy(py),
       trail: [],
     };
-    if (shut) this.showKinds(false);
-    else if (closing) this.closeChoice();
+    if (closing) this.closeChoice();
     this.hoverChapter = this.hold.drag.kind === 'chapter' ? this.hold.drag.chapter : null;
   };
 
