@@ -78,6 +78,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
-    css: false,
+    // Only the styles that a test measures.
+    css: { include: [/VerseDetail\.css$/, /sky\.css$/] },
   },
 })

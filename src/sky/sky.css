@@ -1,0 +1,1497 @@
+/* The page around the night sky. The sky is dark in both of the app's themes:
+   .sky carries data-theme="dark", so the app's own dark tokens apply inside it. */
+.sky {
+  --sky-line: var(--beige-300);
+  --sky-line-2: var(--beige-400);
+  --sky-control: rgb(33 29 25 / 0.92);
+  --sky-side: var(--detail-width);
+  --sky-edge: 16px;
+  --sky-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  /* Over the canvas, its panels and its drawers, which are inert meanwhile. */
+  z-index: 130;
+  overflow: hidden;
+  color-scheme: dark;
+  background: #0f1829;
+  color: var(--ink-strong);
+  font: 400 14px/1.5 var(--font-ui);
+}
+
+.sky [hidden] {
+  display: none;
+}
+
+.sky button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sky button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sky .verse-detail {
+  z-index: 6;
+}
+
+.sky-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sky-canvas:focus {
+  outline: none;
+}
+
+.sky-canvas:focus-visible {
+  outline: 2px solid var(--sky-line-2);
+  outline-offset: -3px;
+}
+
+.sky-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sky-id {
+  color: var(--verse-id);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sky-muted {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sky-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* ---------- top ---------- */
+.sky-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 380px) 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(var(--sky-edge), env(safe-area-inset-right)) 0
+    max(var(--sky-edge), env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.sky-top::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -40px;
+  z-index: -1;
+  background: linear-gradient(rgb(15 18 26 / 0.8), rgb(15 18 26 / 0));
+}
+
+.sky-search,
+.sky-tools {
+  pointer-events: auto;
+}
+
+.sky-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+}
+
+.sky-brand svg {
+  width: 30px;
+  height: 30px;
+}
+
+.sky-brand h1 {
+  font: 600 21px/1 var(--font-display);
+  white-space: nowrap;
+}
+
+.sky-brand em {
+  font-weight: 400;
+}
+
+.sky-tools {
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+}
+
+.sky .sky-icon-button,
+.sky .sky-tool-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-width: 44px;
+  background: var(--sky-control);
+  border: 1px solid var(--sky-line);
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sky .sky-tool-button {
+  padding: 0 14px;
+}
+
+.sky .sky-icon-button.is-quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--ink-muted);
+}
+
+@media (hover: hover) {
+  .sky .sky-icon-button:not(:disabled):hover,
+  .sky .sky-tool-button:hover {
+    background: var(--sky-line);
+  }
+}
+
+.sky .sky-link-button {
+  min-height: 44px;
+  color: var(--accent-terracotta-strong);
+  font-weight: 500;
+}
+
+.sky-search {
+  position: relative;
+}
+
+.sky-search > svg {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+.sky-search input,
+.sky-field {
+  width: 100%;
+  height: 44px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--sky-line);
+  border-radius: 8px;
+  color: inherit;
+  /* Under 16px, an iPhone zooms the page in when the field is tapped. */
+  font: 400 16px/1.2 var(--font-ui);
+  text-overflow: ellipsis;
+}
+
+.sky-search input {
+  padding: 0 14px 0 40px;
+  background: var(--sky-control);
+}
+
+.sky-field {
+  padding: 0 12px;
+}
+
+.sky-field.is-name {
+  font: 600 21px/1.1 var(--font-display);
+}
+
+.sky-search input::placeholder,
+.sky-field::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.sky-search input:focus,
+.sky-field:focus {
+  outline: none;
+  border-color: var(--ink-muted);
+}
+
+.sky-search ul {
+  position: absolute;
+  inset: 50px 0 auto;
+  max-height: min(420px, 60vh);
+  overflow: auto;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--sky-line);
+  border-radius: 10px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+}
+
+.sky-search li {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 4px;
+  align-items: baseline;
+  padding: 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.sky-search li[aria-selected='true'] {
+  background: var(--sky-line);
+}
+
+.sky-search li.sky-muted {
+  display: block;
+  cursor: default;
+}
+
+/* ---------- the controls, in one row at the bottom ---------- */
+.sky-controls {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 4;
+  display: grid;
+  /* The sides grow with what is in them, so the three can never overlap. */
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  padding: 0 max(var(--sky-edge), env(safe-area-inset-right)) max(var(--sky-edge), env(safe-area-inset-bottom))
+    max(var(--sky-edge), env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.sky-kinds,
+.sky-modes,
+.sky-zoom {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--sky-control);
+  border: 1px solid var(--sky-line);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+
+.sky-kinds {
+  /* Its sheet comes up over the other two. */
+  z-index: 1;
+  justify-self: start;
+}
+
+.sky-zoom {
+  justify-self: end;
+}
+
+.sky .sky-modes button,
+.sky .sky-kinds-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px 0 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sky .sky-modes button {
+  color: var(--ink-muted);
+}
+
+.sky .sky-modes button[aria-checked='true'] {
+  background: var(--ink-strong);
+  color: var(--surface);
+}
+
+.sky .sky-zoom .sky-icon-button {
+  background: none;
+  border-color: transparent;
+}
+
+.sky .sky-kinds-button.is-lit {
+  padding-right: 8px;
+}
+
+.sky .sky-kinds-button[aria-expanded='true'] {
+  background: var(--sky-line);
+}
+
+.sky .sky-kinds-clear {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: var(--ink-muted);
+}
+
+@media (hover: hover) {
+  .sky .sky-zoom .sky-icon-button:hover,
+  .sky .sky-kinds-button:hover,
+  .sky .sky-kinds-clear:hover {
+    background: var(--sky-line);
+  }
+
+  .sky .sky-kinds-clear:hover {
+    color: var(--ink-strong);
+  }
+}
+
+/* A short line between two stars, in the color the kind has on the sky. */
+.sky-kind-line {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.sky-kind-line::before,
+.sky-kind-line::after {
+  content: '';
+  position: absolute;
+  top: -1.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.sky-kind-line::before {
+  left: -1px;
+}
+
+.sky-kind-line::after {
+  right: -1px;
+}
+
+.sky-kind-line.is-own {
+  height: 3px;
+  background: linear-gradient(90deg, var(--terracotta-500), #fff6e6, var(--terracotta-500));
+}
+
+.sky-kind-line.is-own::before,
+.sky-kind-line.is-own::after {
+  top: -1px;
+  background: #fff6e6;
+}
+
+/* ---------- the kinds of line, over their button ---------- */
+/* The sky measures this box, so only the card inside it is animated. */
+.sky-kinds-panel {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 8px);
+  width: 272px;
+}
+
+.sky-kinds-card {
+  display: flex;
+  flex-direction: column;
+  /* The top bar, the controls and the gaps between. */
+  max-height: calc(100vh - 146px);
+  max-height: calc(100dvh - 146px - env(safe-area-inset-bottom));
+  background: var(--surface);
+  border: 1px solid var(--sky-line);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+  animation: sky-unfold 0.18s var(--sky-ease);
+}
+
+@keyframes sky-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* The button is right under it: the panel needs a title and a close button only as a sheet. */
+.sky-kinds-card header {
+  display: none;
+}
+
+.sky-kinds-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sky-line-2) transparent;
+}
+
+.sky .sky-kinds-list button {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--ink-body);
+  white-space: nowrap;
+}
+
+.sky .sky-kinds-list button.is-own {
+  margin-top: 6px;
+}
+
+.sky-kinds-list small {
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sky .sky-kinds-list button[aria-pressed='true'] {
+  color: var(--ink-strong);
+  box-shadow: inset 0 0 0 1px var(--sky-line-2);
+}
+
+.sky .sky-kinds-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .sky .sky-kinds-list button:hover {
+    background: var(--sky-line);
+    color: var(--ink-strong);
+  }
+}
+
+/* As high as the longest meaning, so the rows never move. */
+.sky-kinds-card p {
+  flex: none;
+  height: 98px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--sky-line);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-body);
+}
+
+/* ---------- the walkthrough, above the controls ---------- */
+.sky-lesson {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+  z-index: 4;
+  width: min(340px, calc(100% - 24px));
+  padding: 2px 4px 14px 16px;
+  background: var(--sky-control);
+  border: 1px solid var(--sky-line);
+  border-radius: 12px;
+}
+
+.sky-lesson-top {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.sky-lesson-top small {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sky .sky-lesson-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: var(--ink-muted);
+}
+
+.sky .sky-lesson-find {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 500;
+  color: var(--terracotta-300, var(--verse-id));
+}
+
+.sky-lesson h2 {
+  font: 600 16px/1.35 var(--font-ui);
+}
+
+.sky-lesson p {
+  margin-top: 2px;
+  color: var(--ink-body);
+}
+
+/* ---------- what the reader is doing, under the top ---------- */
+.sky-bar {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  background: var(--sky-control);
+  border: 1px solid var(--sky-line);
+  border-radius: 12px;
+}
+
+.sky .sky-bar-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px 0 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sky-bar .sky-field {
+  width: 250px;
+  min-width: 0;
+}
+
+.sky-bar-count {
+  padding: 0 10px 0 6px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.sky-bar.is-linking {
+  width: max-content;
+  padding-left: 16px;
+  gap: 16px;
+}
+
+.sky-bar.is-linking button {
+  padding-right: 12px;
+}
+
+/* ---------- riding on the sky ---------- */
+.sky-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  max-width: 250px;
+  padding: 8px 12px;
+  background: var(--overlay-bg);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
+
+.sky-tip b {
+  margin-right: 4px;
+}
+
+.sky-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 7;
+}
+
+.sky-ring > svg {
+  position: absolute;
+  left: -150px;
+  top: -150px;
+  width: 300px;
+  height: 300px;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+}
+
+.sky-ring-band {
+  stroke: rgb(24 21 15 / 0.62);
+  stroke-width: 33;
+}
+
+.sky-ring-edge {
+  stroke: var(--sky-line-2);
+}
+
+.sky-ring-tick {
+  stroke: var(--ink-muted);
+  opacity: 0.55;
+}
+
+.sky .sky-ring button {
+  position: absolute;
+  height: 44px;
+  margin-top: -22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--ink-body);
+  text-shadow: 0 0 8px #0b1220, 0 0 3px #0b1220;
+  animation: sky-bloom 0.32s var(--sky-ease) backwards;
+}
+
+.sky .sky-ring button.is-left {
+  flex-direction: row-reverse;
+  padding: 0 0 0 8px;
+  transform: translateX(-100%);
+  text-align: right;
+}
+
+.sky-ring button i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+.sky-ring button i::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--c);
+  transition: transform 0.18s var(--sky-ease), box-shadow 0.18s;
+}
+
+.sky .sky-ring button[aria-pressed='true'] {
+  color: #fff;
+}
+
+.sky-ring button[aria-pressed='true'] i::before {
+  transform: scale(1.7);
+  box-shadow: 0 0 0 2px #18150f, 0 0 0 3px var(--c), 0 0 18px var(--c);
+}
+
+.sky-ring small {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+@keyframes sky-bloom {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- cards ---------- */
+.sky-card {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  width: min(500px, calc(100% - 24px));
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--sky-line);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+}
+
+.sky-card h2,
+.sky-side-body h2 {
+  font: 600 24px/1.15 var(--font-display);
+}
+
+.sky-pair {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-body);
+}
+
+.sky-pair svg {
+  flex: none;
+}
+
+.sky .sky-pair button {
+  margin: -12px 0 -12px auto;
+}
+
+.sky-choice {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: min(680px, calc(100% - 24px));
+  /* The rest of the height is for the top bar and the ring. */
+  max-height: calc(100% - 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Fixed heights here and below: the card must not move while the reader is
+   choosing, whether a kind is picked or a translation arrives. The card sets
+   --lines, fewer than five only where the window is too low. */
+.sky-choice-kind {
+  height: 72px;
+  margin-top: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  color: var(--ink-body);
+}
+
+.sky-joined-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.sky-joined {
+  min-width: 0;
+}
+
+.sky-joined-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sky-joined-box {
+  position: relative;
+  margin-top: 4px;
+  padding: 8px 0;
+  background: var(--surface-sunken);
+  border: 1px solid var(--sky-line);
+  border-radius: 8px;
+}
+
+.sky-joined-box:has(:focus-visible) {
+  outline: 2px solid var(--sky-line-2);
+}
+
+.sky-joined-words {
+  --line: 21px;
+  position: relative;
+  height: calc(var(--lines, 5) * var(--line));
+  padding: 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sky-line-2) transparent;
+  line-height: var(--line);
+  color: var(--ink-body);
+}
+
+.sky .sky-joined-words:focus-visible {
+  outline: none;
+}
+
+.sky-joined-words i {
+  position: absolute;
+  /* Chrome won't scroll at all between stops without a size. */
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: start;
+}
+
+/* More to read below. Clear of the scrollbar. */
+.sky-joined-box::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 8px 0;
+  height: 18px;
+  border-radius: 0 0 0 8px;
+  background: linear-gradient(transparent, var(--surface-sunken));
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.sky-joined-box.has-more::after {
+  opacity: 0.8;
+}
+
+.sky-credit {
+  min-height: 16px;
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+
+.sky-merge {
+  margin-top: 8px;
+  color: var(--ink-body);
+}
+
+.sky-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sky .sky-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--sky-line-2);
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.sky .sky-button.is-primary {
+  background: var(--terracotta-500);
+  border-color: transparent;
+  color: #18150f;
+  font-weight: 600;
+}
+
+/* Quiet, but still readable: not a faded copy of the working button. */
+.sky .sky-button.is-primary:disabled {
+  background: var(--beige-200);
+  border-color: var(--sky-line);
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+.sky-custom {
+  display: flex;
+  gap: 6px;
+  margin: -4px -4px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sky .sky-custom button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--sky-line);
+  border-radius: 8px;
+}
+
+.sky .sky-custom button[aria-pressed='true'] {
+  background: var(--sky-line);
+  border-color: var(--ink-muted);
+}
+
+.sky-made {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 68px);
+  display: grid;
+  gap: 12px;
+}
+
+.sky-made .sky-muted {
+  margin-top: -6px;
+}
+
+/* ---------- panels ---------- */
+.sky-side {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 6;
+  width: var(--sky-side);
+  background: var(--surface);
+  border-left: 1px solid var(--sky-line);
+  animation: sky-slide 0.35s var(--sky-ease);
+}
+
+@keyframes sky-slide {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.sky-side-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 24px max(24px, env(safe-area-inset-bottom));
+  color: var(--ink-body);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sky-line-2) transparent;
+}
+
+.sky-side-body h2 {
+  margin-right: 48px;
+  font-size: 28px;
+  color: var(--ink-strong);
+}
+
+.sky-side-body h3 {
+  margin-top: 12px;
+  font: 600 14px/1.4 var(--font-ui);
+}
+
+.sky-side-body > * {
+  flex: none;
+}
+
+.sky-side-body > .sky-button {
+  align-self: start;
+}
+
+.sky .sky-side-close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 2;
+  border-color: transparent;
+  color: var(--ink-muted);
+}
+
+.sky-side.is-sheet {
+  inset: auto 0 0;
+  width: auto;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-top: 1px solid var(--sky-line);
+  border-radius: 16px 16px 0 0;
+  animation-name: sky-rise;
+  transition: height 0.28s ease-out;
+}
+
+.sky-side.is-sheet.is-dragging {
+  transition: none;
+}
+
+@keyframes sky-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+.sky-side.is-sheet .sky-side-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 20px max(24px, env(safe-area-inset-bottom));
+}
+
+.sky-side-grip {
+  flex: none;
+  padding: 12px 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sky-side-grip span {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: 4px;
+  background: var(--sky-line-2);
+}
+
+.sky-rows {
+  list-style: none;
+}
+
+.sky-row,
+.sky-mine {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--sky-line);
+}
+
+.sky .sky-row-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 12px 0;
+  text-align: left;
+}
+
+.sky .sky-row-main.is-verse {
+  grid-template-columns: 1fr;
+}
+
+.sky-row-main .sky-dot {
+  align-self: center;
+}
+
+.sky-row-name {
+  font-weight: 500;
+  color: var(--ink-strong);
+}
+
+.sky-row-type {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sky-row-why {
+  grid-column: 2 / -1;
+  color: var(--ink-muted);
+}
+
+.is-verse .sky-row-why {
+  grid-column: 1;
+}
+
+@media (hover: hover) {
+  .sky-row-main:hover .sky-row-name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.sky .sky-mine-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  text-align: left;
+}
+
+.sky-mine strong {
+  display: block;
+  font: 600 21px/1.15 var(--font-display);
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+.sky-mine small {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sky-thumb {
+  flex: none;
+  width: 74px;
+  height: 58px;
+  border-radius: 8px;
+  background: #101a2b;
+  fill: #fff6e6;
+  stroke-width: 1.3;
+}
+
+.sky-foot {
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sky-line);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.sky-foot .sky-link-button {
+  display: block;
+}
+
+.sky-unsaved {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px);
+  z-index: 8;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--overlay-bg);
+  color: var(--overlay-text);
+}
+
+/* ---------- a wide window ---------- */
+@media (min-width: 1100px) {
+  .sky.has-panel .sky-top,
+  .sky.has-panel .sky-controls {
+    right: var(--sky-side);
+  }
+
+  .sky.has-panel .sky-bar {
+    left: calc(50% - var(--sky-side) / 2);
+  }
+}
+
+@media (max-width: 1280px) {
+  .sky-tool-button span {
+    display: none;
+  }
+}
+
+@media (min-width: 1100px) and (max-width: 1599px) {
+  .sky.has-panel .sky-tool-button span {
+    display: none;
+  }
+}
+
+.sky.is-choosing .sky-controls {
+  visibility: hidden;
+}
+
+.sky.is-choosing .sky-controls > * {
+  pointer-events: none;
+}
+
+/* ---------- narrower ---------- */
+@media (max-width: 1099px) {
+  .sky {
+    --sky-edge: 12px;
+  }
+
+  .sky-brand h1,
+  .sky-redo.sky-redo,
+  .sky-zoom .sky-zoom-step {
+    display: none;
+  }
+
+  .sky-top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .sky .sky-tool-button {
+    padding: 0;
+  }
+
+  .sky-made,
+  .sky-lesson {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 66px);
+  }
+
+  /* The kinds of line come up as a sheet, over the controls. */
+  .sky-kinds-panel {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    width: min(100%, 520px);
+    transform: translateX(-50%);
+  }
+
+  .sky-kinds-card {
+    max-height: calc(100vh - 72px);
+    max-height: calc(100dvh - 72px);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+    animation: sky-rise 0.3s var(--sky-ease);
+  }
+
+  .sky-kinds-card header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 0 20px;
+  }
+
+  .sky-kinds-card h2 {
+    font: 600 24px/1.15 var(--font-display);
+  }
+
+  .sky .sky-kinds-list button {
+    height: 44px;
+  }
+
+  .sky-kinds-card p {
+    height: 58px;
+    padding: 8px 20px;
+  }
+
+  .sky.has-panel .sky-controls,
+  .sky.is-choosing .sky-top {
+    visibility: hidden;
+  }
+
+  .sky.has-panel .sky-controls > *,
+  .sky.is-choosing .sky-top > * {
+    pointer-events: none;
+  }
+}
+
+/* Too narrow for a name beside the other controls: the icon, or the color of the lit kind. */
+@media (max-width: 619px) {
+  .sky .sky-kinds-button {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .sky-kinds-button span {
+    display: none;
+  }
+
+  .sky .sky-button.is-primary {
+    flex: 1;
+  }
+
+  /* Room for the longest meaning, which takes four lines here. */
+  .sky .sky-choice-kind {
+    height: 100px;
+  }
+}
+
+@media (min-width: 1100px) and (max-width: 1159px) {
+  .sky.has-panel .sky-kinds-button.is-lit span {
+    display: none;
+  }
+}
+
+@media (max-width: 429px) {
+  .sky-kinds-card p {
+    height: 78px;
+  }
+
+  .sky .sky-modes button {
+    padding: 0 12px;
+  }
+
+  .sky-modes svg {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .sky-controls {
+    gap: 6px;
+  }
+
+  .sky .sky-kinds-clear {
+    width: 28px;
+  }
+
+  .sky .sky-modes button {
+    padding: 0 8px;
+  }
+}
+
+/* Beside a side panel on a tablet, the top makes room for it. */
+@media (min-width: 769px) and (max-width: 1099px) {
+  .sky.has-panel .sky-top {
+    right: var(--sky-side);
+  }
+
+  .sky.has-panel .sky-bar {
+    left: calc(50% - var(--sky-side) / 2);
+    max-width: calc(100% - var(--sky-side) - 24px);
+  }
+}
+
+@media (max-width: 699px) {
+  .sky-bar-count {
+    display: none;
+  }
+
+  .sky-bar .sky-field {
+    width: 100%;
+  }
+
+  .sky-card {
+    padding: 12px;
+  }
+
+  /* The rest of the height is the ring's. On a very small phone the card scrolls. */
+  .sky-choice {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: calc(100% - clamp(206px, 100vw - 158px, 232px));
+  }
+
+  .sky-choice-foot {
+    position: sticky;
+    bottom: -12px;
+    margin: 0 -12px -12px;
+    padding: 0 12px 12px;
+    background: var(--surface);
+  }
+
+  .sky-choice h2 {
+    font-size: 21px;
+  }
+
+  .sky-choice-kind {
+    height: 68px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .sky-joined-pair {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sky-joined-box {
+    padding: 6px 0;
+  }
+
+  .sky-joined-box::after {
+    bottom: 6px;
+  }
+
+  .sky-joined-words {
+    --line: 19px;
+    font-size: 13px;
+  }
+
+  .sky-credit {
+    min-height: 32px;
+  }
+
+  .sky .sky-ring button {
+    gap: 4px;
+    font-size: 13px;
+    line-height: 1.15;
+  }
+
+  .sky-ring button span {
+    white-space: pre-line;
+  }
+
+  .sky-ring small {
+    display: block;
+    margin: 0;
+  }
+}
+
+/* A short, wide window: the card stands beside the ring. */
+.sky.is-beside .sky-choice {
+  left: auto;
+  right: 12px;
+  bottom: 12px;
+  transform: none;
+  width: min(420px, 48%);
+  max-height: calc(100% - 84px);
+}
+
+.sky.is-beside .sky-choice h2 {
+  font-size: 21px;
+}
+
+.sky.is-beside .sky-choice-kind {
+  height: 100px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.sky.is-beside .sky-joined-pair {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.sky.is-beside .sky-credit {
+  min-height: 32px;
+}
+
+.sky.is-beside .sky-choice-foot {
+  position: sticky;
+  bottom: -16px;
+  margin: 0 -16px -16px;
+  padding: 0 16px 16px;
+  background: var(--surface);
+}
+
+.sky.is-beside .sky-ring button {
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.15;
+}
+
+.sky.is-beside .sky-ring button span {
+  white-space: pre-line;
+}
+
+.sky.is-beside .sky-ring small {
+  display: block;
+  margin: 0;
+}
+
+@media (max-width: 1099px) {
+  .sky.is-beside .sky-choice {
+    max-height: calc(100% - 24px);
+  }
+}
+
+/* A very low window: the verses come first, and a long meaning scrolls. */
+@media (max-height: 619px) {
+  .sky .sky-choice .sky-choice-kind {
+    height: 68px;
+  }
+
+  .sky-choice .sky-choice-kind,
+  .sky-choice .sky-joined-pair,
+  .sky-choice .sky-credit {
+    margin-top: 4px;
+  }
+
+  .sky-choice .sky-actions {
+    margin-top: 6px;
+  }
+
+  .sky .sky-choice .sky-custom {
+    margin-block: 0 4px;
+  }
+
+  .sky .sky-choice .sky-joined-pair {
+    row-gap: 4px;
+  }
+
+  .sky-joined-head {
+    line-height: 18px;
+  }
+
+  .sky-choice .sky-joined-box {
+    margin-top: 2px;
+  }
+
+  .sky .sky-choice {
+    padding-block: 8px;
+  }
+
+  .sky .sky-choice .sky-choice-foot {
+    bottom: -8px;
+    margin-bottom: -8px;
+    padding-bottom: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky *,
+  .sky *::before {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 359px) {
+  .sky .sky-ring button {
+    font-size: 12px;
+  }
+}

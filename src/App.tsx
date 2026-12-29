@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from 'reactflow';
 import type { Node, Edge } from 'reactflow';
-import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass } from 'lucide-react';
+import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope } from 'lucide-react';
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
+import { useAppView } from './hooks/useAppView.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
 import BrandLogo, { BrandMark } from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
@@ -45,10 +46,16 @@ import {
 import type { Concept } from './concepts.js';
 import './App.css';
 
+// The night sky brings its own drawing code and font, so only its readers load them.
+const SkyView = lazy(() => import('./sky/SkyView.js'));
+
 const INSIGHTS_HIDDEN_KEY = 'gita-connects-insights-hidden';
 
 function App() {
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
+  // The canvas stays mounted under the sky, so going there and back loses nothing.
+  const [view, showView] = useAppView();
+  const skyOpen = view === 'sky';
   const [selectedVerseId, setSelectedVerseId] = useState<string | null>(null);
   // Concept chip acting as a filter (App 23): the sidebar narrows to verses
   // that share it and unrelated cards on the canvas fade back.
@@ -271,8 +278,9 @@ function App() {
     setSelectedVerseId(null);
   };
 
-  // Global keyboard shortcuts.
+  // Global keyboard shortcuts. The night sky has its own.
   useEffect(() => {
+    if (skyOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const typing = tag === 'INPUT' || tag === 'TEXTAREA';
@@ -340,7 +348,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedVerseId, shortcutsOpen, conceptFilter, handleOpenNote, toggleInsights, openHelp]);
+  }, [skyOpen, selectedVerseId, shortcutsOpen, conceptFilter, handleOpenNote, toggleInsights, openHelp]);
 
   // Clicking the active chip again clears the filter.
   const handleConceptSelect = useCallback((concept: string) => {
@@ -546,7 +554,7 @@ function App() {
 
   return (
     <div className={`app ${isMobile ? 'is-mobile' : ''}`}>
-      <div className="app-body">
+      <div className="app-body" inert={skyOpen}>
         <div className={`sidebar-wrapper ${isMobile ? 'sidebar-drawer' : ''} ${!sidebarOpen ? 'collapsed' : ''}`}>
           <BrandLogo />
           <div className="section-header">
@@ -634,6 +642,15 @@ function App() {
               <LayoutGrid size={15} />
               Auto Arrange
             </button>
+            <button
+              type="button"
+              className="tb-button tb-desktop-only"
+              onClick={() => showView('sky')}
+              title="See all 701 verses as a night sky"
+            >
+              <Telescope size={15} />
+              Sky
+            </button>
             <div className="tb-desktop-only" data-tour="networks">
               <SaveLoadControls
                 ref={saveLoadRef}
@@ -684,6 +701,12 @@ function App() {
                       onShowGuide={openConnectionGuide}
                     />
                   </div>
+                  <button
+                    className="mobile-menu-item"
+                    onClick={() => { showView('sky'); setMobileMenuOpen(false); }}
+                  >
+                    <Telescope size={16} /> Night sky
+                  </button>
                   <button
                     className="mobile-menu-item"
                     onClick={() => { saveLoadRef.current?.openSave(); setMobileMenuOpen(false); }}
@@ -815,6 +838,7 @@ function App() {
                 onShowConnectionGuide={openConnectionGuide}
                 isMobile={isMobile}
                 theme={theme}
+                active={!skyOpen}
               />
             </ReactFlowProvider>
           </div>
@@ -838,7 +862,7 @@ function App() {
         )}
       </div>
 
-      <CanvasCredit verseIds={networkVerses} />
+      {!skyOpen && <CanvasCredit verseIds={networkVerses} />}
 
       {(showSidebarBackdrop || showDetailBackdrop) && (
         <button
@@ -886,7 +910,22 @@ function App() {
 
       {shortcutsOpen && <ShortcutsOverlay initialTab={helpTab} onClose={() => setShortcutsOpen(false)} />}
 
-      {tour && (
+      {skyOpen && (
+        <Suspense fallback={<div className="sky-opening" role="status">Opening the night sky…</div>}>
+          <SkyView
+            connectionTypes={connectionTypes}
+            signedIn={session !== null}
+            onLeave={() => showView('canvas')}
+            onOpenOnCanvas={(id) => {
+              saveLoadRef.current?.openNetwork(id);
+              showView('canvas');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* A tour of the canvas waits until the reader is there. */}
+      {tour && !skyOpen && (
         <GuidedTour
           key={tour.run}
           startAt={tour.startAt}

@@ -30,6 +30,7 @@ import type { ConnectionTypeDef } from '../connectionTypes.js';
 import type { Verse } from '../types.js';
 import type { Concept } from '../concepts.js';
 import { getTypeColor, getTypeLabel, isDirectionalType } from '../connectionTypes.js';
+import { buildEdge } from '../buildEdge.js';
 import { writeAutosave } from '../autosave.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import './VerseNetwork.css';
@@ -67,6 +68,8 @@ interface VerseNetworkProps {
   onShowConnectionGuide?: () => void;
   isMobile?: boolean;
   theme?: 'light' | 'dark';
+  /** False while the night sky is open over the canvas: its shortcuts stand down. */
+  active?: boolean;
 }
 
 export interface VerseNetworkRef {
@@ -131,39 +134,6 @@ function nextPlacementOrigin(nodes: Node[]): { x: number; y: number } {
   return { x: maxRight + 120, y: minTop };
 }
 
-function buildEdge(
-  conn: { from: string; to: string; type: string; description: string; strength: number },
-  connectionTypes: ConnectionTypeDef[],
-  idSuffix?: string,
-): Edge {
-  const color = getTypeColor(connectionTypes, conn.type);
-  const label = getTypeLabel(connectionTypes, conn.type);
-  const baseId = `${conn.from}-${conn.to}-${conn.type}`;
-  return {
-    id: idSuffix ? `${baseId}-${idSuffix}` : baseId,
-    source: conn.from,
-    target: conn.to,
-    type: 'connectionEdge',
-    animated: false,
-    // Directional relations (sequential, progression, goal) point from the
-    // earlier or more basic verse to the later or resolving one.
-    markerEnd: isDirectionalType(connectionTypes, conn.type)
-      ? { type: MarkerType.Arrow, color, width: 16, height: 16, strokeWidth: 1.6 }
-      : undefined,
-    label,
-    style: {
-      stroke: color,
-      strokeWidth: Math.max(1, conn.strength / 3),
-    },
-    data: {
-      typeId: conn.type,
-      description: conn.description,
-      strength: conn.strength,
-      color,
-    },
-  };
-}
-
 const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
   (
     {
@@ -189,6 +159,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       onShowConnectionGuide,
       isMobile = false,
       theme = 'light',
+      active = true,
     },
     ref,
   ) => {
@@ -329,6 +300,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     }, [nodes, allEdges, onAutosaveStatus]);
 
     useEffect(() => {
+      if (!active) return;
       const onKey = (e: KeyboardEvent) => {
         if (!(e.metaKey || e.ctrlKey)) return;
         if (e.key.toLowerCase() !== 'z') return;
@@ -338,7 +310,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       };
       window.addEventListener('keydown', onKey);
       return () => window.removeEventListener('keydown', onKey);
-    }, [undo, redo]);
+    }, [undo, redo, active]);
 
     // One-time onboarding hint: handle-to-handle dragging is invisible until
     // you know it exists. Shown once there are 2+ verses, gone forever after

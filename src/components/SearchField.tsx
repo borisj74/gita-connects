@@ -4,6 +4,7 @@ import {
 import { Search, SearchX, BookOpen, Check, X } from 'lucide-react';
 import { verses } from '../data/index.js';
 import { useMediaQuery, MOBILE_BREAKPOINT } from '../hooks/useMediaQuery.js';
+import { matchesVerse } from '../verseSearch.js';
 import './SearchField.css';
 
 export interface SearchFieldRef {
@@ -102,14 +103,7 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
       const q = query.trim().toLowerCase();
       if (!q) return [];
       return verses
-        .filter((verse) => {
-          if (verse.id.includes(q)) return true;
-          if (`chapter ${verse.chapter}`.includes(q)) return true;
-          if (verse.theme?.toLowerCase().includes(q)) return true;
-          if (verse.concepts.some((c) => c.toLowerCase().includes(q))) return true;
-          if (verse.transliteration.toLowerCase().includes(q)) return true;
-          return false;
-        })
+        .filter((verse) => matchesVerse(q, verse))
         .slice(0, 8);
     }, [query]);
 

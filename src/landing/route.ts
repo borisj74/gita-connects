@@ -9,6 +9,7 @@
 import { AUTOSAVE_KEY } from '../autosave.js';
 import { NETWORKS_KEY } from '../networksStore.js';
 import { NOTES_KEY } from '../notes.js';
+import { SKY_KEY } from '../sky/keys.js';
 
 /** Supabase keeps a signed-in session under sb-<project>-auth-token. */
 const SESSION_KEY = /^sb-.+-auth-token$/;
@@ -31,6 +32,7 @@ export function hasSavedWork(storage: Storage): boolean {
     if (hasContent(storage.getItem(AUTOSAVE_KEY))) return true;
     if (hasContent(storage.getItem(NETWORKS_KEY))) return true;
     if (hasContent(storage.getItem(NOTES_KEY))) return true;
+    if (hasContent(storage.getItem(SKY_KEY))) return true;
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
       if (key && SESSION_KEY.test(key) && storage.getItem(key)) return true;
