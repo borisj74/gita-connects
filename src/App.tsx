@@ -598,7 +598,6 @@ function App() {
 
         {!sidebarOpen && !isMobile && <BrandMark className="brand-mark-floating" />}
 
-        <div className="canvas-column">
         <div className="main-content">
           {/* Toolbar row: search centred, canvas tools to its right */}
           <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}>
@@ -820,8 +819,6 @@ function App() {
             </ReactFlowProvider>
           </div>
         </div>
-        <CanvasCredit verseIds={networkVerses} />
-        </div>
 
         {selectedVerseId && (
           <VerseDetail
@@ -840,6 +837,8 @@ function App() {
           />
         )}
       </div>
+
+      <CanvasCredit verseIds={networkVerses} />
 
       {(showSidebarBackdrop || showDetailBackdrop) && (
         <button

@@ -733,13 +733,14 @@
 /* Mobile bottom sheet — slides up, canvas stays visible above */
 @media (max-width: 768px) {
   .verse-detail.mobile-bottom-sheet {
-    position: fixed;
+    /* In .app-body rather than the window, so it ends above the book credit. */
+    position: absolute;
     top: auto;
     right: 0;
     bottom: 0;
     left: 0;
     width: 100% !important;
-    max-height: calc(100dvh - 80px);
+    max-height: calc(100% - 80px);
     z-index: 110;
     border-left: none;
     border-top: 1px solid var(--beige-300);
