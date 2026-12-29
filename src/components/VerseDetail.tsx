@@ -295,12 +295,12 @@ export default function VerseDetail({
 
       <Disclosure id="sanskrit" label="Sanskrit" open={openSections.sanskrit} onToggle={toggleSection}
         preview={<span lang="sa">{truncate(sanskrit, 22)}</span>}>
-        <div className="vd-card vd-sanskrit" lang="sa">{sanskrit}</div>
+        <div className="vd-sanskrit" lang="sa">{sanskrit}</div>
       </Disclosure>
 
       <Disclosure id="transliteration" label="Transliteration" open={openSections.transliteration} onToggle={toggleSection}
         preview={<em>{truncate(transliteration)}</em>}>
-        <div className="vd-card vd-transliteration">{transliteration}</div>
+        <div className="vd-transliteration">{transliteration}</div>
         {wordMeanings && (
           <>
             <div className="vd-sublabel">Word by word</div>
@@ -312,7 +312,7 @@ export default function VerseDetail({
       <Disclosure id="translation" label="Translation" open={openSections.translation} onToggle={toggleSection}
         preview={live ? truncate(live.translation, 32) : undefined}>
         {verseText.status === 'loading' && <div className="vd-muted">Loading the translation…</div>}
-        {live && <div className="vd-card vd-translation">{live.translation}</div>}
+        {live && <div className="vd-translation">{live.translation}</div>}
         {verseText.status === 'unavailable' && (
           <div className="vd-muted">
             The translation could not be loaded. Check your connection and open the verse again.

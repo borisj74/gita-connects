@@ -248,10 +248,12 @@
 .vd-body {
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  /* One gap between sections, open or closed */
+  gap: 24px;
   padding: 22px 24px 32px;
 }
 
+/* One gap from every title to its text */
 .vd-section {
   display: flex;
   flex-direction: column;
@@ -329,10 +331,10 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  margin-top: 6px;
 }
 
-/* Disclosures */
+/* Disclosures. The press area reaches 5px past the title on both sides, and
+   the margin takes that back, so that the title counts as one 14px line. */
 .vd-disclosure-header {
   display: flex;
   align-items: center;
@@ -340,7 +342,7 @@
   width: 100%;
   min-height: 24px;
   padding: 4px 0;
-  margin: -4px 0;
+  margin: -5px 0;
   border: none;
   border-radius: 4px;
   background: transparent;
@@ -377,14 +379,9 @@
 .vd-disclosure-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 4px;
-}
-
-.vd-card {
-  padding: 16px;
-  background: var(--surface);
-  border-radius: 4px;
+  gap: 8px;
+  /* In line with the title's letters: the 13px arrow and the 8px after it */
+  padding-left: 21px;
 }
 
 .vd-sanskrit {
@@ -392,6 +389,9 @@
   font-size: 20px;
   line-height: 38px;
   color: var(--brown-800);
+  /* Its tall last line leaves 5px more under the letters than other text does.
+     Above them it looks the same as the rest. */
+  margin-bottom: -5px;
 }
 
 .vd-transliteration {
@@ -400,10 +400,11 @@
   font-style: italic;
   line-height: 26px;
   color: var(--brown-700);
-  background: var(--beige-100);
 }
 
+/* A title inside a section: 16px above it with the gap, and 8px below */
 .vd-sublabel {
+  margin-top: 8px;
   font-family: var(--font-ui);
   font-size: 11px;
   font-weight: 600;
@@ -435,6 +436,10 @@
   color: var(--brown-800);
 }
 
+.vd-purport + .vd-purport {
+  margin-top: 2px;
+}
+
 .vd-muted {
   font-family: var(--font-ui);
   font-size: 13px;
@@ -448,7 +453,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 6px;
   padding-top: 18px;
   border-top: 1px solid var(--beige-200);
 }
@@ -637,7 +641,7 @@
 
 /* Suggested — ghost rows: dashed, no fill, no badge, no meter */
 .vd-hint {
-  margin: -2px 0 0;
+  margin: 0;
   font-family: var(--font-ui);
   font-size: 12px;
   line-height: 16px;
@@ -915,16 +919,11 @@
 }
 
 /* ---- Dark mode ---- */
-[data-theme="dark"] .vd-card,
 [data-theme="dark"] .vd-close,
 [data-theme="dark"] .vd-pager-btn,
 [data-theme="dark"] .vd-connected,
 [data-theme="dark"] .vd-suggested.is-added {
   background: var(--beige-50);
-}
-
-[data-theme="dark"] .vd-transliteration {
-  background: var(--beige-200);
 }
 
 [data-theme="dark"] .concept-badge {
