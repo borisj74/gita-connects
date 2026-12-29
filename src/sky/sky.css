@@ -742,14 +742,20 @@
 .sky-choice {
   bottom: max(16px, env(safe-area-inset-bottom));
   width: min(680px, calc(100% - 24px));
+  /* The rest of the height is for the top bar and the ring. */
+  max-height: calc(100% - 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Fixed heights here and below: the card must not move while the reader is
-   choosing, whether a kind is picked or a translation arrives. */
+   choosing, whether a kind is picked or a translation arrives. The card sets
+   --lines, fewer than five only where the window is too low. */
 .sky-choice-kind {
   height: 72px;
   margin-top: 8px;
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
   color: var(--ink-body);
 }
 
@@ -772,22 +778,60 @@
   color: var(--ink-muted);
 }
 
-.sky-joined-words {
-  height: 106px;
+.sky-joined-box {
+  position: relative;
   margin-top: 4px;
-  padding: 8px 10px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sky-line-2) transparent;
+  padding: 8px 0;
   background: var(--surface-sunken);
   border: 1px solid var(--sky-line);
   border-radius: 8px;
+}
+
+.sky-joined-box:has(:focus-visible) {
+  outline: 2px solid var(--sky-line-2);
+}
+
+.sky-joined-words {
+  --line: 21px;
+  position: relative;
+  height: calc(var(--lines, 5) * var(--line));
+  padding: 0 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sky-line-2) transparent;
+  line-height: var(--line);
   color: var(--ink-body);
 }
 
-.sky-joined-words .sky-muted {
-  margin-top: 4px;
+.sky .sky-joined-words:focus-visible {
+  outline: none;
+}
+
+.sky-joined-words i {
+  position: absolute;
+  /* Chrome won't scroll at all between stops without a size. */
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: start;
+}
+
+/* More to read below. Clear of the scrollbar. */
+.sky-joined-box::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 8px 0;
+  height: 18px;
+  border-radius: 0 0 0 8px;
+  background: linear-gradient(transparent, var(--surface-sunken));
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+
+.sky-joined-box.has-more::after {
+  opacity: 0.8;
 }
 
 .sky-credit {
@@ -805,6 +849,7 @@
 
 .sky-actions {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
 }
@@ -822,11 +867,18 @@
 }
 
 .sky .sky-button.is-primary {
-  flex: 1;
   background: var(--terracotta-500);
   border-color: transparent;
   color: #18150f;
   font-weight: 600;
+}
+
+/* Quiet, but still readable: not a faded copy of the working button. */
+.sky .sky-button.is-primary:disabled {
+  background: var(--beige-200);
+  border-color: var(--sky-line);
+  color: var(--ink-muted);
+  opacity: 1;
 }
 
 .sky-custom {
@@ -1196,6 +1248,15 @@
   .sky-kinds-button span {
     display: none;
   }
+
+  .sky .sky-button.is-primary {
+    flex: 1;
+  }
+
+  /* Room for the longest meaning, which takes four lines here. */
+  .sky .sky-choice-kind {
+    height: 100px;
+  }
 }
 
 @media (min-width: 1100px) and (max-width: 1159px) {
@@ -1260,9 +1321,7 @@
   /* The rest of the height is the ring's. On a very small phone the card scrolls. */
   .sky-choice {
     bottom: max(12px, env(safe-area-inset-bottom));
-    max-height: calc(100% - 232px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: calc(100% - clamp(206px, 100vw - 158px, 232px));
   }
 
   .sky-choice-foot {
@@ -1278,7 +1337,7 @@
   }
 
   .sky-choice-kind {
-    height: 66px;
+    height: 68px;
     font-size: 13px;
     line-height: 19px;
   }
@@ -1288,11 +1347,17 @@
     gap: 8px;
   }
 
+  .sky-joined-box {
+    padding: 6px 0;
+  }
+
+  .sky-joined-box::after {
+    bottom: 6px;
+  }
+
   .sky-joined-words {
-    height: 58px;
-    padding: 6px 10px;
+    --line: 19px;
     font-size: 13px;
-    line-height: 19px;
   }
 
   .sky-credit {
@@ -1323,17 +1388,21 @@
   transform: none;
   width: min(420px, 48%);
   max-height: calc(100% - 84px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+}
+
+.sky.is-beside .sky-choice h2 {
+  font-size: 21px;
+}
+
+.sky.is-beside .sky-choice-kind {
+  height: 100px;
+  font-size: 13px;
+  line-height: 19px;
 }
 
 .sky.is-beside .sky-joined-pair {
   grid-template-columns: 1fr;
   gap: 8px;
-}
-
-.sky.is-beside .sky-joined-words {
-  height: 72px;
 }
 
 .sky.is-beside .sky-credit {
@@ -1369,9 +1438,46 @@
   }
 }
 
-@media (max-width: 699px) and (max-height: 740px) {
-  .sky-joined-words {
-    height: 40px;
+/* A very low window: the verses come first, and a long meaning scrolls. */
+@media (max-height: 619px) {
+  .sky .sky-choice .sky-choice-kind {
+    height: 68px;
+  }
+
+  .sky-choice .sky-choice-kind,
+  .sky-choice .sky-joined-pair,
+  .sky-choice .sky-credit {
+    margin-top: 4px;
+  }
+
+  .sky-choice .sky-actions {
+    margin-top: 6px;
+  }
+
+  .sky .sky-choice .sky-custom {
+    margin-block: 0 4px;
+  }
+
+  .sky .sky-choice .sky-joined-pair {
+    row-gap: 4px;
+  }
+
+  .sky-joined-head {
+    line-height: 18px;
+  }
+
+  .sky-choice .sky-joined-box {
+    margin-top: 2px;
+  }
+
+  .sky .sky-choice {
+    padding-block: 8px;
+  }
+
+  .sky .sky-choice .sky-choice-foot {
+    bottom: -8px;
+    margin-bottom: -8px;
+    padding-bottom: 8px;
   }
 }
 

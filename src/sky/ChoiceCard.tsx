@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Verse } from '../types.js';
 import { useBookCredit, useVerseText, type VerseTextState } from '../hooks/useVerseText.js';
 import type { SkyEngine, SkyUi } from './engine.js';
@@ -9,11 +9,55 @@ import { joining, type SkyWork } from './work.js';
 
 type Choice = NonNullable<SkyUi['choice']>;
 
+/** As many lines as each verse's box shows where the window has the room. */
+const MOST_LINES = 5;
+
+const lineHeightOf = (el: Element) => parseFloat(getComputedStyle(el).lineHeight) || 1;
+
 /**
- * One of the two verses being joined: its translation, or our summary where the
- * translation can't load. The words sit in a box of fixed height, so nothing
- * moves when they arrive.
+ * The words of a verse, in a box that is always a whole number of lines high.
+ * A longer text scrolls and comes to rest on a full line, and fades at the
+ * bottom until its end is reached.
  */
+function Words({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLDivElement>(null);
+  /** Lines of text, or 0 where all of them show. */
+  const [lines, setLines] = useState(0);
+  const [atEnd, setAtEnd] = useState(false);
+
+  const look = () => {
+    const el = box.current!;
+    // The words themselves: scrollHeight also counts the stops, which are still those of the last width.
+    const height = words.current!.offsetHeight;
+    const hidden = height - el.clientHeight;
+    setLines(hidden > 1 ? Math.round(height / lineHeightOf(el)) : 0);
+    setAtEnd(hidden - el.scrollTop <= 1);
+  };
+
+  useLayoutEffect(() => {
+    // Looks at once, and again as the window changes and the words arrive.
+    const observer = new ResizeObserver(look);
+    observer.observe(box.current!);
+    observer.observe(words.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className={`sky-joined-box ${lines && !atEnd ? 'has-more' : ''}`}>
+      {/* Focusable, so the keyboard can scroll a long verse. */}
+      <div ref={box} className="sky-joined-words" tabIndex={0} role="group" aria-label={label} onScroll={look}>
+        <div ref={words}>{children}</div>
+        {/* A place to stop at every line. */}
+        {Array.from({ length: lines }, (_, n) => (
+          <i key={n} aria-hidden="true" style={{ top: `calc(${n} * var(--line))` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One of the two verses being joined: its translation, or our summary where the translation can't load. */
 function JoinedVerse({ verse, text }: { verse: Verse; text: VerseTextState }) {
   const summary = verse.summary ? inOurWords(verse.summary) : null;
   return (
@@ -21,8 +65,7 @@ function JoinedVerse({ verse, text }: { verse: Verse; text: VerseTextState }) {
       <div className="sky-joined-head">
         <b className="sky-id">{verse.id}</b> {verse.theme}
       </div>
-      {/* Focusable, so the keyboard can scroll a long verse. */}
-      <div className="sky-joined-words" tabIndex={0} role="group" aria-label={`Words of ${verse.id}`}>
+      <Words label={`Words of ${verse.id}`}>
         {text.status === 'ready' && <p>{text.text.translation}</p>}
         {text.status === 'loading' && <p className="sky-muted">Loading the translation…</p>}
         {text.status === 'unavailable' && (
@@ -38,9 +81,20 @@ function JoinedVerse({ verse, text }: { verse: Verse; text: VerseTextState }) {
             {summary && <p>{summary}</p>}
           </>
         )}
-      </div>
+      </Words>
     </section>
   );
+}
+
+/** Take whole lines off both boxes until the card fits the room it has. */
+function fitLines(card: HTMLElement) {
+  card.style.setProperty('--lines', String(MOST_LINES));
+  const over = card.scrollHeight - card.clientHeight;
+  if (over <= 0) return;
+  const [a, b] = card.querySelectorAll<HTMLElement>('.sky-joined-words');
+  const stacked = b.getBoundingClientRect().top > a.getBoundingClientRect().top;
+  const less = Math.ceil(over / lineHeightOf(a) / (stacked ? 2 : 1));
+  card.style.setProperty('--lines', String(Math.max(1, MOST_LINES - less)));
 }
 
 /** What the two verses say, what the chosen kind of line means, and the button that draws it. */
@@ -63,8 +117,22 @@ export function ChoiceCard({ from, to, type, custom, work, canDraw, onType, onSw
   // Owed as soon as either translation is on the card.
   const credit = useBookCredit(new Set([from.id, to.id]));
   const merge = joining(work, from.id, to.id);
+  const card = useRef<HTMLElement>(null);
+  const rows = `${custom.length > 0} ${merge?.loses} ${merge?.keeps} ${credit}`;
+
+  // With the window, and with the rows that aren't always there.
+  useLayoutEffect(() => {
+    const el = card.current!;
+    const fit = () => fitLines(el);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    if (el.parentElement) observer.observe(el.parentElement);
+    return () => observer.disconnect();
+  }, [rows]);
+
   return (
-    <section className="sky-card sky-choice" role="group" aria-label="The line you are drawing">
+    <section ref={card} className="sky-card sky-choice" role="group" aria-label="The line you are drawing">
       {custom.length > 0 && (
         <div className="sky-custom" role="group" aria-label="Your own kinds of line">
           {custom.map((t) => (
@@ -93,7 +161,7 @@ export function ChoiceCard({ from, to, type, custom, work, canDraw, onType, onSw
       </Pair>
       <div className="sky-choice-kind">
         <h2>{type ? type.label : 'How do these two verses speak to each other?'}</h2>
-        {type && <p>{type.meaning} {type.ask}</p>}
+        <p>{type ? `${type.meaning} ${type.ask}` : 'Pick a kind from the ring.'}</p>
       </div>
       <div className="sky-joined-pair">
         <JoinedVerse key={from.id} verse={from} text={first} />
@@ -109,9 +177,7 @@ export function ChoiceCard({ from, to, type, custom, work, canDraw, onType, onSw
         <p className="sky-credit">{credit}</p>
         <div className="sky-actions">
           <button type="button" className="sky-button" onClick={onCancel}>Cancel</button>
-          <button type="button" className="sky-button is-primary" onClick={onDraw} disabled={!type}>
-            {type ? 'Draw this line' : 'Pick from the ring'}
-          </button>
+          <button type="button" className="sky-button is-primary" onClick={onDraw} disabled={!type}>Draw this line</button>
         </div>
       </div>
     </section>

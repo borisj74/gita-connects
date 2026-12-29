@@ -1,8 +1,11 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getVerse, verses } from '../data/index.js';
+import { PREDEFINED_CONNECTION_TYPES } from '../connectionTypes.js';
 import { ChoiceCard } from './ChoiceCard.js';
+import { skyTypes, type SkyType } from './palette.js';
 import { EMPTY_WORK, type SkyLine, type SkyWork } from './work.js';
+import './sky.css';
 
 const CREDIT = 'Content used with permission of its publisher.';
 const DRAFT = 'AI-drafted summary, not reviewed yet';
@@ -86,5 +89,123 @@ describe('the card for a new line', () => {
     expect(screen.getByText(/This line joins/).textContent).toBe(
       'This line joins Duty to Work. They become one constellation, named Work.',
     );
+  });
+});
+
+describe('the look of the card', () => {
+  const kinds = skyTypes([
+    ...PREDEFINED_CONNECTION_TYPES,
+    { id: 'custom-a', label: 'Reminds me of', color: '#3b82f6', isCustom: true },
+  ]);
+  const cardOf = (type: SkyType | null) => (
+    <div className="sky">
+      <ChoiceCard
+        from={getVerse('18.23')!} to={getVerse('18.14')!} type={type} custom={kinds.filter((t) => t.isCustom)}
+        work={EMPTY_WORK} canDraw={() => true} onType={nothing} onSwap={nothing} onDraw={nothing} onCancel={nothing}
+      />
+    </div>
+  );
+  /** jsdom lays nothing out, so a test says how high an element is and how much it holds. */
+  const sized = (sizes: (el: Element) => { holds: number; shows: number } | null) => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) { return sizes(this)?.holds ?? 0; });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) { return sizes(this)?.shows ?? 0; });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return sizes(this)?.holds ?? 0; });
+  };
+  /** Verse boxes five lines high, around a text of this many lines. */
+  const textOf = (lines: () => number) =>
+    sized((el) => (el.matches('.sky-joined-words') ? { holds: 0, shows: 105 } : el.matches('.sky-joined-words > div') ? { holds: lines() * 21, shows: 0 } : null));
+  const linesOf = (el: Element) => (el.closest('.sky-choice') as HTMLElement).style.getPropertyValue('--lines');
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(nothing);
+    serve([]);
+    // Like a browser's: it reports once as soon as it is told to watch.
+    vi.stubGlobal('ResizeObserver', class {
+      report: () => void;
+      constructor(report: () => void) { this.report = report; }
+      observe() { this.report(); }
+      disconnect() {}
+    });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      return el.classList.contains('sky-joined-words') ? new Proxy(style, { get: (t, k) => (k === 'lineHeight' ? '21px' : Reflect.get(t, k)) }) : style;
+    });
+  });
+
+  it('asks for a kind first, then says what the kind means in the same place', () => {
+    const { container, rerender } = render(cardOf(null));
+    const place = () => container.querySelector('.sky-choice-kind p')!;
+    const first = place();
+    expect(first.textContent).toBe('Pick a kind from the ring.');
+    expect(first.previousElementSibling!.textContent).toBe('How do these two verses speak to each other?');
+    for (const kind of kinds) {
+      rerender(cardOf(kind));
+      expect(place()).toBe(first);
+      expect(place().textContent).toBe(`${kind.meaning} ${kind.ask}`);
+    }
+  });
+
+  it('keeps one label on the main button, which waits for a kind', () => {
+    const { rerender } = render(cardOf(null));
+    const names = () => screen.getAllByRole('button').slice(-2).map((b) => b.textContent);
+    const main = screen.getByRole<HTMLButtonElement>('button', { name: 'Draw this line' });
+    expect(names()).toEqual(['Cancel', 'Draw this line']);
+    expect(main.disabled).toBe(true);
+    // Its own quiet colors, not the working button at 40%.
+    expect(getComputedStyle(main).opacity).toBe('1');
+    for (const kind of [kinds[0], kinds.at(-1)!]) {
+      rerender(cardOf(kind));
+      expect(names()).toEqual(['Cancel', 'Draw this line']);
+      expect(main.disabled).toBe(false);
+    }
+  });
+
+  it('puts both buttons on the right, no wider than their words', () => {
+    const { container } = render(cardOf(null));
+    expect(getComputedStyle(container.querySelector('.sky-actions')!).justifyContent).toBe('flex-end');
+    for (const b of container.querySelectorAll('.sky-actions button')) {
+      expect(['', '0']).toContain(getComputedStyle(b).flexGrow);
+    }
+  });
+
+  it('shows five lines where they fit, and takes whole lines off where they do not', () => {
+    const words = (container: HTMLElement) => container.querySelector('.sky-joined-words')!;
+    // The two boxes are side by side here, so a line less in both makes the card one line lower.
+    for (const [over, lines] of [[0, '5'], [1, '4'], [21, '4'], [22, '3'], [500, '1']] as const) {
+      sized((el) => (el.matches('.sky-choice') ? { holds: 400 + over, shows: 400 } : null));
+      const { container, unmount } = render(cardOf(null));
+      expect([over, linesOf(words(container))]).toEqual([over, lines]);
+      unmount();
+    }
+  });
+
+  it('fades a longer text until its end, with a stop at every line', () => {
+    let lines = 8;
+    textOf(() => lines);
+    const { container } = render(cardOf(null));
+    const box = container.querySelector('.sky-joined-box')!;
+    const words = box.querySelector('.sky-joined-words')!;
+    const scrollTo = (top: number) => act(() => { words.scrollTop = top; fireEvent.scroll(words); });
+    expect(box.classList.contains('has-more')).toBe(true);
+    expect(words.querySelectorAll('i')).toHaveLength(8);
+    // Chrome won't scroll at all between stops without a size.
+    expect(parseFloat(getComputedStyle(words.querySelector('i')!).height)).toBeGreaterThan(0);
+    scrollTo(21);
+    expect(box.classList.contains('has-more')).toBe(true);
+    scrollTo(63);
+    expect(box.classList.contains('has-more')).toBe(false);
+    // A wider window: fewer lines, and no stops left over from before.
+    lines = 6;
+    scrollTo(0);
+    expect(words.querySelectorAll('i')).toHaveLength(6);
+    expect(box.classList.contains('has-more')).toBe(true);
+  });
+
+  it('has no fade and no stops where the whole text shows', () => {
+    textOf(() => 5);
+    const { container } = render(cardOf(null));
+    expect(container.querySelector('.has-more')).toBeNull();
+    expect(container.querySelector('.sky-joined-words i')).toBeNull();
   });
 });

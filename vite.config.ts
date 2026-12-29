@@ -79,6 +79,6 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.ts',
     // Only the styles that a test measures.
-    css: { include: [/VerseDetail\.css$/] },
+    css: { include: [/VerseDetail\.css$/, /sky\.css$/] },
   },
 })
