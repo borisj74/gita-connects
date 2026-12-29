@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 
 export const CONTACT_EMAIL = 'hello@gitaconnects.com';
-export const LEGAL_UPDATED = '5 October 2026';
+export const LEGAL_UPDATED = '29 December 2026';
 
 export type LegalSlug = 'privacy' | 'terms' | 'cookies';
 
@@ -318,6 +318,14 @@ const cookies: LegalDocument = {
             <td>Your work: saved networks, notes and custom link types</td>
             <td>Keeps what you create on this device</td>
             <td>Until you delete it</td>
+          </tr>
+          <tr>
+            <td>
+              Your night sky: lines you haven't given a name yet, and where you moved stars and
+              constellations. A constellation you name is a saved network, as above.
+            </td>
+            <td>Keeps the sky as you left it on this device</td>
+            <td>Until you delete the lines and put the stars back</td>
           </tr>
           <tr>
             <td>Automatic session save</td>

@@ -1,0 +1,454 @@
+import type { SkyEngine } from './engine.js';
+import { clamp } from './hit.js';
+import { ease, mix } from './physics.js';
+
+/**
+ * Everything on the canvas except words (see names.ts). Colors follow an old
+ * star atlas: warm lines and gold stars on a dark blue night, in both themes.
+ */
+
+/** A drawn curve: start, bend, end, and the tip when only part of it is drawn. */
+export type Curve = [number, number, number, number, number, number, number, number];
+
+const PALE = '255,248,234';
+const CIRCLE = '116,164,186';
+
+const canvas = (w: number, h: number) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+};
+
+/** The soft light around a star. */
+function starlight(): HTMLCanvasElement {
+  const c = canvas(128, 128);
+  const g = c.getContext('2d')!;
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,246,228,.95)');
+  r.addColorStop(0.08, 'rgba(255,240,214,.55)');
+  r.addColorStop(0.28, 'rgba(214,214,236,.16)');
+  r.addColorStop(1, 'rgba(160,180,230,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 128, 128);
+  return c;
+}
+
+/** The pale band of the Milky Way, far behind the stars. */
+function milkyWay(): HTMLCanvasElement {
+  const n = 420;
+  const c = canvas(n, n);
+  const g = c.getContext('2d')!;
+  const image = g.createImageData(n, n);
+  const hash = (a: number, b: number) => {
+    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  const noise = (a: number, b: number) => {
+    const i = Math.floor(a);
+    const j = Math.floor(b);
+    const u = smooth(a - i);
+    return mix(
+      mix(hash(i, j), hash(i + 1, j), u),
+      mix(hash(i, j + 1), hash(i + 1, j + 1), u),
+      smooth(b - j),
+    );
+  };
+  const cloud = (a: number, b: number) =>
+    noise(a, b) * 0.5 + noise(a * 2.1, b * 2.1) * 0.27 + noise(a * 4.3, b * 4.3) * 0.15 + noise(a * 9, b * 9) * 0.08;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = (i / n - 0.5) * 2;
+      const y = (j / n - 0.5) * 2;
+      const d = x * 0.62 + y * 0.78 + (cloud(x * 2 + 7, y * 2 + 3) - 0.5) * 0.75 + x * x * 0.18;
+      const band = Math.exp(-(d * d) / 0.075);
+      const rift = Math.exp(-((d + 0.05) ** 2) / 0.006) * cloud(x * 5, y * 5 + 9);
+      const warm = cloud(x * 3, y * 3 + 40);
+      const o = (j * n + i) * 4;
+      image.data[o] = mix(92, 168, warm);
+      image.data[o + 1] = mix(112, 156, warm);
+      image.data[o + 2] = 158;
+      image.data[o + 3] = clamp(band * (cloud(x * 4 + 20, y * 4) * 1.25 - 0.18) - rift * 0.42, 0, 1) * 58;
+    }
+  }
+  g.putImageData(image, 0, 0);
+  return c;
+}
+
+/** Faint dust behind the verses: four brightnesses of tiny specks. */
+const DUST = [260, 140, 80, 40].map((n, q) =>
+  Array.from({ length: n }, (_, i) => {
+    const h = (k: number) => {
+      const s = Math.sin((i + q * 300) * 12.9898 + k * 78.233) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    return [h(1), h(2), h(4) > 0.8 ? 1.6 : 1.1] as const;
+  }),
+);
+
+const wrap = (v: number, size: number) => ((v % size) + size) % size;
+
+export class Painter {
+  /** What is being drawn on now: the canvas itself or a kept layer. */
+  g: CanvasRenderingContext2D;
+  private readonly light = starlight();
+  private readonly haze = milkyWay();
+
+  private readonly sky: SkyEngine;
+
+  constructor(sky: SkyEngine, g: CanvasRenderingContext2D) {
+    this.sky = sky;
+    this.g = g;
+  }
+
+  /* ---------- behind everything ---------- */
+
+  night(): void {
+    const { g } = this;
+    const { W, H, cam } = this.sky;
+    const { view, box } = cam;
+    const s = g.createLinearGradient(0, 0, W * 0.25, H);
+    s.addColorStop(0, '#111b30');
+    s.addColorStop(0.55, '#0f1829');
+    s.addColorStop(1, '#0a111d');
+    g.fillStyle = s;
+    g.fillRect(0, 0, W, H);
+    // Far away, so it slides and grows only a little as the sky moves.
+    const w = Math.max(W, H) * (1.3 + 0.12 * Math.log(1 + view.z * 2));
+    const px = clamp((view.x - box.x) / box.w, -0.5, 0.5) * (w - W) * 0.9;
+    const py = clamp((view.y - box.y) / box.h, -0.5, 0.5) * Math.min(w - H, W * 0.3) * 0.9;
+    g.drawImage(this.haze, (W - w) / 2 - px, (H - w) / 2 - py, w, w);
+    DUST.forEach((specks, q) => {
+      g.fillStyle = `rgba(214,200,164,${0.16 + q * 0.12})`;
+      g.beginPath();
+      for (const [x, y, size] of specks) {
+        g.rect(
+          wrap(x * 1.2 * W - view.x * view.z * 0.12, W * 1.2),
+          wrap(y * 1.2 * H - view.y * view.z * 0.12, H * 1.2),
+          size,
+          size,
+        );
+      }
+      g.fill();
+    });
+    this.circles();
+  }
+
+  /** The circles of a star map. They move with the sky and stop nothing: chapters lie across them. */
+  private circles(): void {
+    const { g } = this;
+    const { cam, focus } = this.sky;
+    const { z } = cam.view;
+    const X = cam.sx(0);
+    const Y = cam.sy(0);
+    const dim = clamp(1.15 - z * 0.45, 0.45, 1) * (focus ? 0.4 : 1);
+    const circle = (r: number, a: number, w: number, dash: number[] = [], ox = 0, oy = 0) => {
+      g.strokeStyle = `rgba(${CIRCLE},${a * dim})`;
+      g.lineWidth = w;
+      g.setLineDash(dash);
+      g.beginPath();
+      g.arc(X + ox * z, Y + oy * z, r * z, 0, 7);
+      g.stroke();
+    };
+    circle(400, 0.26, 1);
+    circle(760, 0.26, 1);
+    circle(1130, 0.5, 1.5);
+    circle(1500, 0.26, 1);
+    circle(1548, 0.26, 1);
+    // Fine marks belong to the wide view. Close in they are gone; dashing such long lines would be slow.
+    const fine = clamp((1.05 - z) / 0.35, 0, 1);
+    if (fine) {
+      circle(1130, 0.3 * fine, 1.1, [6, 6], 330, -170);
+      const spokes = (n: number, from: (h: number) => number, to: (h: number) => number) => {
+        g.beginPath();
+        for (let h = 0; h < n; h++) {
+          const c = Math.cos((h * 2 * Math.PI) / n) * z;
+          const d = Math.sin((h * 2 * Math.PI) / n) * z;
+          g.moveTo(X + c * from(h), Y + d * from(h));
+          g.lineTo(X + c * to(h), Y + d * to(h));
+        }
+        g.stroke();
+      };
+      g.strokeStyle = `rgba(${CIRCLE},${0.2 * dim * fine})`;
+      g.lineWidth = 1;
+      g.setLineDash([3, 5]);
+      spokes(12, () => 400, () => 1500);
+      g.setLineDash([]);
+      spokes(144, () => 1500, (h) => (h % 12 ? (h % 6 ? 1518 : 1530) : 1548));
+    }
+    g.setLineDash([]);
+  }
+
+  /* ---------- lines ---------- */
+
+  /** From one star's edge to the other's, the first `part` of the way. */
+  private curveOf(i: number, j: number, lane: number, edge: number, part = 1): Curve {
+    const { cam, x, y } = this.sky;
+    const [bx, by] = this.sky.bendOf(i, j, lane);
+    let gap = edge;
+    let x1 = cam.sx(x[i]);
+    let y1 = cam.sy(y[i]);
+    let x2 = cam.sx(x[j]);
+    let y2 = cam.sy(y[j]);
+    const cx = cam.sx(bx);
+    const cy = cam.sy(by);
+    const d = Math.hypot(x2 - x1, y2 - y1);
+    if (d < gap * 2.4) gap = d * 0.2;
+    const da = Math.hypot(cx - x1, cy - y1) || 1;
+    const db = Math.hypot(cx - x2, cy - y2) || 1;
+    x1 += ((cx - x1) / da) * gap;
+    y1 += ((cy - y1) / da) * gap;
+    x2 += ((cx - x2) / db) * gap;
+    y2 += ((cy - y2) / db) * gap;
+    if (part >= 1) return [x1, y1, cx, cy, x2, y2, x2, y2];
+    const mx = mix(x1, cx, part);
+    const my = mix(y1, cy, part);
+    return [x1, y1, mx, my, x2, y2, mix(mx, mix(cx, x2, part), part), mix(my, mix(cy, y2, part), part)];
+  }
+
+  /** The app's own lines. Those that look the same are drawn in one stroke, which keeps this fast. */
+  appLines(): void {
+    const { g } = this;
+    const { cam, model, W, H, linkAlpha, linkColor, x, y } = this.sky;
+    const { z } = cam.view;
+    const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
+    const hot = this.sky.hotLink;
+    const alike = new Map<string, { style: string; width: number; curves: Curve[]; arrows: boolean }>();
+    for (let n = 0; n < model.links.length; n++) {
+      const a = linkAlpha[n];
+      if (a < 0.012) continue;
+      const k = model.links[n];
+      const x1 = cam.sx(x[k.i]);
+      const x2 = cam.sx(x[k.j]);
+      const y1 = cam.sy(y[k.i]);
+      const y2 = cam.sy(y[k.j]);
+      if (Math.max(x1, x2) < -80 || Math.min(x1, x2) > W + 80 || Math.max(y1, y2) < -80 || Math.min(y1, y2) > H + 80) {
+        continue;
+      }
+      const colored = linkColor[n] > 0.5;
+      const type = this.sky.typeOf(k.type);
+      const rgb = colored ? type.rgb : k.figure ? '236,200,168' : '206,196,180';
+      const alpha = a < 0.06 ? Math.round(a * 200) / 200 : Math.round(a * 50) / 50;
+      const w = width * (colored ? 1.25 : k.figure ? 1.2 : 1) * (n === hot ? 1.7 : 1);
+      const key = `${rgb}|${alpha}|${w}`;
+      let same = alike.get(key);
+      if (!same) {
+        same = { style: `rgba(${rgb},${alpha})`, width: w, curves: [], arrows: colored && type.directional };
+        alike.set(key, same);
+      }
+      same.curves.push(this.curveOf(k.i, k.j, k.lane, k.figure ? 1 + 6.5 * z : 3 + 5 * z));
+    }
+    g.lineCap = 'round';
+    alike.forEach(({ style, width: w, curves, arrows }) => {
+      g.strokeStyle = style;
+      g.lineWidth = w;
+      g.beginPath();
+      for (const q of curves) {
+        g.moveTo(q[0], q[1]);
+        g.quadraticCurveTo(q[2], q[3], q[4], q[5]);
+      }
+      g.stroke();
+      if (!arrows) return;
+      g.fillStyle = style;
+      for (const q of curves) if (Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) this.arrow(q, 0.55, 3 + width * 1.5);
+    });
+  }
+
+  /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
+  ownLines(now: number, frames: number): boolean {
+    const { g } = this;
+    const { cam, own, born, calm, focus, selected, lensShown, pulling } = this.sky;
+    const { z } = cam.view;
+    const hot = this.sky.hotOwn;
+    let busy = false;
+    g.lineCap = 'round';
+    for (const k of own) {
+      const id = k.line.id;
+      let a = 1;
+      if (lensShown !== null && lensShown !== 'own' && k.type.id !== lensShown) a = 0.12;
+      else if (selected !== null && k.i !== selected && k.j !== selected) a = 0.35;
+      else if (pulling) a = 0.4;
+      if (focus && !(focus.at.has(k.i) && focus.at.has(k.j))) a = 0;
+      if (hot === id) a = 1;
+      let part = 1;
+      const since = born.get(id);
+      if (since !== undefined) {
+        const next = since + (calm ? 1 : frames / 34);
+        if (next >= 1) {
+          born.delete(id);
+          this.sky.flare[k.j] = 1;
+        } else {
+          born.set(id, next);
+          part = ease(next);
+        }
+        busy = true;
+      }
+      if (a < 0.02) continue;
+      const w = clamp(1 + z * 0.6, 1.15, 1.9) * (hot === id ? 1.35 : 1);
+      const q = this.curveOf(k.i, k.j, k.lane, 3 + 5 * z, part);
+      const { rgb } = k.type;
+      g.beginPath();
+      g.moveTo(q[0], q[1]);
+      g.quadraticCurveTo(q[2], q[3], q[6], q[7]);
+      g.globalCompositeOperation = 'lighter';
+      for (const [width, alpha] of [[5, 0.05], [3.2, 0.09], [2.1, 0.13]]) {
+        g.strokeStyle = `rgba(${rgb},${alpha * a})`;
+        g.lineWidth = w * width;
+        g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+      g.strokeStyle = `rgba(${rgb},${a})`;
+      g.lineWidth = w * 1.35;
+      g.stroke();
+      g.strokeStyle = `rgba(${PALE},${0.92 * a})`;
+      g.lineWidth = w * 0.42;
+      g.stroke();
+      if (part < 1) {
+        this.glow(q[6], q[7], 26, 1);
+      } else if (Math.hypot(q[0] - q[4], q[1] - q[5]) > 26) {
+        const [mx, my] = along(q, 0.5);
+        g.fillStyle = `rgba(${PALE},${a})`;
+        this.spark(mx, my, w * 2.6, 0.24, 0);
+        if (k.type.directional) {
+          g.fillStyle = `rgba(${rgb},${a})`;
+          this.arrow(q, 0.66, 3.5 + w);
+        }
+        if (!calm && a > 0.9) {
+          const [lx, ly] = along(q, (now / 2600 + k.i * 0.13) % 1);
+          this.glow(lx, ly, 9, 0.55);
+        }
+      }
+    }
+    return busy;
+  }
+
+  /** The line in the hand: light running from a star to (X, Y), swinging a little as it is pulled. */
+  pulledLine(from: number, X: number, Y: number, rgb: string, now: number, fade = 1, swing: readonly [number, number] = [0, 0]): void {
+    const { g } = this;
+    const { cam, x, y, calm } = this.sky;
+    const x1 = cam.sx(x[from]);
+    const y1 = cam.sy(y[from]);
+    const dx = X - x1;
+    const dy = Y - y1;
+    const d = Math.hypot(dx, dy) || 1;
+    const sag = calm
+      ? 0
+      : Math.sin(now / 420) * Math.min(7, d * 0.03) +
+        clamp(((swing[0] * dy - swing[1] * dx) / d) * cam.view.z * -1.1, -46, 46);
+    const mx = (x1 + X) / 2 - (dy / d) * sag;
+    const my = (y1 + Y) / 2 + (dx / d) * sag;
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.quadraticCurveTo(mx, my, X, Y);
+    g.globalCompositeOperation = 'lighter';
+    for (const [w, a] of [[10, 0.035], [7, 0.055], [4.5, 0.09], [2.6, 0.2]]) {
+      g.strokeStyle = `rgba(${rgb},${a * fade})`;
+      g.lineWidth = w;
+      g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.strokeStyle = `rgba(${PALE},${fade})`;
+    g.lineWidth = 1.1;
+    g.stroke();
+    if (!calm) {
+      for (let q = 0; q < 4; q++) {
+        const [lx, ly] = along([x1, y1, mx, my, X, Y, X, Y], (now / 1100 + q / 4) % 1);
+        this.glow(lx, ly, 8, 0.6 * fade);
+      }
+    }
+    this.glow(X, Y, 30, fade);
+    this.glow(x1, y1, 38, fade);
+  }
+
+  /* ---------- stars ---------- */
+
+  stars(now: number): void {
+    const { g } = this;
+    const { cam, model, x, y, W, H, alpha, glow, flare, calm, focus } = this.sky;
+    const zk = clamp(cam.view.z ** 0.42, 0.55, 1.7);
+    for (let i = 0; i < model.count; i++) {
+      const X = cam.sx(x[i]);
+      const Y = cam.sy(y[i]);
+      if (X < -60 || Y < -60 || X > W + 60 || Y > H + 60) continue;
+      const m = model.weight[i];
+      const p = model.phase[i];
+      const twinkle = calm ? 1 : 1 + 0.13 * Math.sin((now / 1000) * (0.7 + p) + p * 40);
+      const r = (0.95 + m * 2.7) * zk * (1 + glow[i] * 0.22);
+      const a = alpha[i] * twinkle;
+      if (a > 0.12) {
+        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a);
+      }
+      // Sized like a star map: gold dots, then four points, then eight for the verses with the most links.
+      const o = clamp(a, 0, 1);
+      const bright = glow[i] > 0.8 && !focus;
+      if (m > 0.62) {
+        g.fillStyle = `rgba(${PALE},${o})`;
+        this.spark(X, Y, r * (1.9 + m * 0.9 + flare[i] * 2), 0.34, 0);
+        this.spark(X, Y, r * (1.5 + m * 0.5), 0.42, Math.PI / 4);
+      } else if (m > 0.38 || bright) {
+        g.fillStyle = `rgba(${PALE},${o})`;
+        this.spark(X, Y, r * (2 + m + flare[i] * 2), 0.32, 0);
+      } else {
+        g.fillStyle = `rgba(${Math.round(mix(238, 250, p))},${Math.round(mix(206, 226, p))},${Math.round(mix(140, 184, p))},${o})`;
+        g.beginPath();
+        g.arc(X, Y, r, 0, 7);
+        g.fill();
+      }
+      const ring = this.sky.ringOn(i);
+      if (ring) {
+        g.strokeStyle = `rgba(255,246,228,${ring})`;
+        g.lineWidth = 1.3;
+        g.beginPath();
+        g.arc(X, Y, r + 7 + flare[i] * 14, 0, 7);
+        g.stroke();
+      }
+    }
+  }
+
+  /* ---------- marks ---------- */
+
+  private glow(x: number, y: number, r: number, a: number): void {
+    const { g } = this;
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = clamp(a, 0, 1);
+    g.drawImage(this.light, x - r, y - r, r * 2, r * 2);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  private spark(x: number, y: number, r: number, pinch: number, turn: number): void {
+    const { g } = this;
+    g.beginPath();
+    for (let q = 0; q < 8; q++) {
+      const w = (q * Math.PI) / 4 + turn;
+      const l = q % 2 ? r * pinch : r;
+      if (q) g.lineTo(x + Math.cos(w) * l, y + Math.sin(w) * l);
+      else g.moveTo(x + Math.cos(w) * l, y + Math.sin(w) * l);
+    }
+    g.closePath();
+    g.fill();
+  }
+
+  private arrow(q: Curve, t: number, s: number): void {
+    const { g } = this;
+    const [ax, ay] = along(q, t - 0.02);
+    const [bx, by] = along(q, t);
+    const w = Math.atan2(by - ay, bx - ax);
+    g.beginPath();
+    g.moveTo(bx + Math.cos(w) * s, by + Math.sin(w) * s);
+    g.lineTo(bx + Math.cos(w + 2.5) * s, by + Math.sin(w + 2.5) * s);
+    g.lineTo(bx + Math.cos(w - 2.5) * s, by + Math.sin(w - 2.5) * s);
+    g.closePath();
+    g.fill();
+  }
+}
+
+/** The point `t` of the way along a curve. */
+function along(q: Curve, t: number): [number, number] {
+  const u = 1 - t;
+  return [
+    u * u * q[0] + 2 * u * t * q[2] + t * t * q[4],
+    u * u * q[1] + 2 * u * t * q[3] + t * t * q[5],
+  ];
+}

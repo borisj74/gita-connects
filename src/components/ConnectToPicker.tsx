@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, Check } from 'lucide-react';
 import { verses, getVerse } from '../data/index.js';
+import { matchesVerse } from '../verseSearch.js';
 import './ConnectToPicker.css';
 
 interface ConnectToPickerProps {
@@ -13,17 +14,6 @@ interface ConnectToPickerProps {
 }
 
 const LIMIT = 30;
-
-/** Same matching as the toolbar search: number, chapter, theme, concept or transliteration. */
-function matches(q: string, v: (typeof verses)[number]): boolean {
-  return (
-    v.id.includes(q)
-    || `chapter ${v.chapter}`.includes(q)
-    || !!v.theme?.toLowerCase().includes(q)
-    || v.concepts.some((c) => c.toLowerCase().includes(q))
-    || v.transliteration.toLowerCase().includes(q)
-  );
-}
 
 /**
  * "Connect to…" from the verse panel: pick the other verse from a list
@@ -42,7 +32,7 @@ export default function ConnectToPicker({ fromId, networkVerses, onPick, onCance
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     const onCanvas = (id: string) => networkVerses.has(id);
-    const pool = q ? verses.filter((v) => matches(q, v)) : verses.filter((v) => onCanvas(v.id));
+    const pool = q ? verses.filter((v) => matchesVerse(q, v)) : verses.filter((v) => onCanvas(v.id));
     return pool
       .filter((v) => v.id !== fromId)
       .sort((a, b) => Number(onCanvas(b.id)) - Number(onCanvas(a.id)))

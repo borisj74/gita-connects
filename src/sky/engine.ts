@@ -1,0 +1,1944 @@
+import type { ConnectionTypeDef } from '../connectionTypes.js';
+import { Camera } from './camera.js';
+import { Painter } from './draw.js';
+import { dragFrom, FAR, slop, tapOn, type Drag, type Landing, type Tool } from './gestures.js';
+import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, starReach } from './hit.js';
+import { SKY_LESSON_KEY } from './keys.js';
+import { likelyPartners } from './likely.js';
+import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.js';
+import { Names } from './names.js';
+import { newLineId } from './network.js';
+import { skyTypes, unknownType, type SkyType } from './palette.js';
+import { approach, ease, gather, mix, springAll } from './physics.js';
+import type { SkyStore } from './store.js';
+import {
+  addLine, arrangeGroup, hasLine, joining, moveChapter, moveStars, putBack, removeGroup, removeLine, setNote,
+  type Group, type Offset, type SkyLine,
+} from './work.js';
+
+/**
+ * The sky itself: what is under the hand, what moves, and what is shown. It
+ * draws on one canvas. React only draws the page around it, from `getUi()`.
+ */
+
+export type SkyPanel =
+  | { kind: 'verse'; star: number }
+  /** `link` is one of the app's lines, `own` the id of one of the reader's. */
+  | { kind: 'line'; link: number | null; own: string | null }
+  | { kind: 'mine' };
+
+export interface SkyChoice {
+  from: number;
+  to: number;
+  /** The reader turned the line round after pulling it. */
+  swapped: boolean;
+  /** The kind being looked at, not yet drawn. */
+  type: string | null;
+}
+
+/** Everything the page around the sky needs to know. */
+export interface SkyUi {
+  tool: Tool;
+  panel: SkyPanel | null;
+  /** Choosing the second verse by tapping: the first one. */
+  linkFrom: number | null;
+  choice: SkyChoice | null;
+  /** The reader's constellation that is open, by group key. */
+  open: string | null;
+  /** Only this kind of line is lit, or only the reader's own. */
+  lens: string | null;
+  /** The line just drawn, while its note can be added. */
+  made: string | null;
+  lesson: 0 | 1 | 2 | 3 | null;
+}
+
+/** The parts of the page that ride on the sky, placed each frame. */
+export interface SkyElements {
+  tip: HTMLElement | null;
+  ring: HTMLElement | null;
+  lesson: HTMLElement | null;
+  say: HTMLElement | null;
+}
+
+/** What the page covers, measured by the view. */
+export interface SkyLayout {
+  panelWidth: number;
+  sheetHeight: number;
+  cardHeight: number;
+  /** Width taken by the choice card where it stands beside the ring, else 0. */
+  cardSide: number;
+  madeHeight: number;
+  /** Controls that names must stay clear of. */
+  covers: readonly (readonly [number, number, number, number])[];
+}
+
+/** Under this width the kinds of line sit in a row at the bottom. */
+export const COMPACT = 1100;
+/** The list of kinds of line at the left of a wide window. */
+const LIST_WIDTH = 214;
+export const LESSON_VERSE = '2.47';
+
+export interface OwnLine {
+  line: SkyLine;
+  i: number;
+  j: number;
+  lane: number;
+  type: SkyType;
+}
+
+interface Hold {
+  drag: Drag | { kind: 'none' };
+  landing: Landing;
+  /** Where the press began and where it is now. */
+  sx: number;
+  sy: number;
+  px: number;
+  py: number;
+  moved: boolean;
+  /** A pulled line: its loose end, the verse it has caught, and the likely partners. */
+  ex: number;
+  ey: number;
+  evx: number;
+  evy: number;
+  caught: number | null;
+  /** How long the hand has rested on a number at the edge. */
+  dwell: number;
+  /** The sky has just travelled here: stay put until the hand has left the edge. */
+  rest: boolean;
+  /** The point on the sky the hand took hold of. */
+  wx: number;
+  wy: number;
+  /** Recent places, for the coast after a pan. */
+  trail: [number, number, number][];
+}
+
+/** Changes in the hand, not yet kept. */
+interface Live {
+  chapter: { number: number; offset: Offset } | null;
+  stars: Map<number, Offset>;
+  gathered: Map<number, Offset>;
+}
+
+const NONE: Offset = [0, 0];
+const PINK = '240,183,159';
+const EMPTY_LAYOUT: SkyLayout = { panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0, covers: [] };
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function remember(key: string) {
+  try {
+    localStorage.setItem(key, '1');
+  } catch {
+    // The lesson shows again next time. Not worth saying.
+  }
+}
+
+function buzz(ms: number) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // No vibration here.
+  }
+}
+
+export class SkyEngine {
+  readonly model: SkyModel = skyModel;
+  readonly cam = new Camera();
+  readonly store: SkyStore;
+  W = 0;
+  H = 0;
+  calm = false;
+  covers: SkyLayout['covers'] = [];
+
+  /** Stars, then the 18 chapter names. */
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly vx: Float64Array;
+  readonly vy: Float64Array;
+  readonly tx: Float64Array;
+  readonly ty: Float64Array;
+  /** Where each starts in this window's arrangement. */
+  private readonly homeX: Float64Array;
+  private readonly homeY: Float64Array;
+
+  readonly alpha: Float32Array;
+  readonly glow: Float32Array;
+  readonly flare: Float32Array;
+  readonly linkAlpha: Float32Array;
+  readonly linkColor: Float32Array;
+  /** How far along each new line is, while it draws itself. */
+  readonly born = new Map<string, number>();
+
+  own: OwnLine[] = [];
+  groups: { group: Group; stars: number[] }[] = [];
+  focus: { key: string; at: Map<number, [number, number]>; x: number; y: number } | null = null;
+  edgeVerses: { star: number; x: number; y: number; angle: number }[] = [];
+  hotEdge: number | null = null;
+  hoverGroup: string | null = null;
+
+  ui: SkyUi = {
+    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, made: null, lesson: null,
+  };
+  types: SkyType[] = [];
+  /** Average time to work out and draw a frame, in milliseconds. */
+  frameMs = 0;
+
+  private typeMap = new Map<string, SkyType>();
+  private ownOf = new Map<number, OwnLine[]>();
+  private likelyMemo = new Map<number, Map<number, number>>();
+  private listeners = new Set<() => void>();
+
+  private canvas: HTMLCanvasElement | null = null;
+  private g: CanvasRenderingContext2D | null = null;
+  private painter: Painter | null = null;
+  private readonly names = new Names(this);
+  private els: SkyElements = { tip: null, ring: null, lesson: null, say: null };
+  private layout: SkyLayout = EMPTY_LAYOUT;
+  private density = 1;
+  private slowFrames = 0;
+  private tall = false;
+  private arrangedFor = 0;
+  /** The still parts of the picture, kept while nothing moves. */
+  private under: HTMLCanvasElement | null = null;
+  private over: HTMLCanvasElement | null = null;
+  private layersGood = false;
+
+  private raf = 0;
+  private timer = 0;
+  private last = 0;
+  private woken = true;
+
+  private pointers = new Map<number, { x: number; y: number; touch: boolean }>();
+  private hold: Hold | null = null;
+  private pinch: { d: number; x: number; y: number } | null = null;
+  private live: Live | null = null;
+  private lifted: { chapter: number | null; stars: Set<number>; up: number } | null = null;
+  /** A line let go in empty sky, on its way back to its star. */
+  private back: { star: number; x: number; y: number; t: number } | null = null;
+
+  private hover: number | null = null;
+  private hoverChapter: number | null = null;
+  private hoverLink: number | null = null;
+  private hoverOwn: string | null = null;
+  private peek: string | null = null;
+  /** The star the keyboard is on. */
+  private keyAt: number | null = null;
+  private tipFor: { star: number; lift: boolean } | { x: number; y: number } | null = null;
+
+  private lesson: { a: number; b: number } | null = null;
+  private ghost = 0;
+  private lessonTimer = 0;
+
+  constructor(store: SkyStore) {
+    this.store = store;
+    const n = this.model.count;
+    const points = () => new Float64Array(n + 18);
+    this.x = points();
+    this.y = points();
+    this.vx = points();
+    this.vy = points();
+    this.tx = points();
+    this.ty = points();
+    this.homeX = points();
+    this.homeY = points();
+    this.alpha = new Float32Array(n).fill(0.92);
+    this.glow = new Float32Array(n);
+    this.flare = new Float32Array(n);
+    this.linkAlpha = new Float32Array(this.model.links.length);
+    this.linkColor = new Float32Array(this.model.links.length);
+    this.takeHomes();
+    this.refresh();
+    this.x.set(this.tx);
+    this.y.set(this.ty);
+  }
+
+  /* ================================================== the page's side ================================================== */
+
+  getUi = (): SkyUi => this.ui;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  private set(change: Partial<SkyUi>): void {
+    this.ui = { ...this.ui, ...change };
+    this.listeners.forEach((l) => l());
+    this.wake();
+  }
+
+  /** Read out by screen readers. */
+  say(text: string): void {
+    if (this.els.say) this.els.say.textContent = text;
+  }
+
+  setTypes(types: ConnectionTypeDef[]): void {
+    this.types = skyTypes(types);
+    this.typeMap = new Map(this.types.map((t) => [t.id, t]));
+    this.store.setTypes(types);
+    this.refresh();
+    this.set({});
+  }
+
+  typeOf(id: string, line?: SkyLine): SkyType {
+    let t = this.typeMap.get(id);
+    if (!t) {
+      t = unknownType(id, line?.label, line?.color);
+      this.typeMap.set(id, t);
+    }
+    return t;
+  }
+
+  /** Start drawing on this canvas. Returns a function that stops. */
+  mount(canvas: HTMLCanvasElement, els: SkyElements): () => void {
+    this.canvas = canvas;
+    this.els = els;
+    this.g = canvas.getContext('2d');
+    if (this.g) this.painter = new Painter(this, this.g);
+
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onCalm = () => {
+      this.calm = calm.matches;
+      this.wake();
+    };
+    onCalm();
+    calm.addEventListener('change', onCalm);
+    const onShow = () => {
+      this.last = performance.now();
+      this.wake();
+    };
+    document.addEventListener('visibilitychange', onShow);
+
+    const on = <K extends keyof HTMLElementEventMap>(name: K, f: (e: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions) => {
+      canvas.addEventListener(name, f, options);
+      return () => canvas.removeEventListener(name, f, options);
+    };
+    const off = [
+      on('contextmenu', (e) => e.preventDefault()),
+      on('pointerdown', this.down),
+      on('pointermove', this.moveTo),
+      on('pointerup', this.up),
+      on('pointercancel', this.up),
+      on('pointerleave', () => {
+        if (!this.pointers.size) this.clearHover();
+      }),
+      on('wheel', this.wheel, { passive: false }),
+      on('dblclick', (e) => {
+        const [px, py] = this.local(e);
+        if (this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
+          this.cam.fly(this.cam.wx(px), this.cam.wy(py), this.cam.view.z * 1.8, this.calm);
+          this.wake();
+        }
+      }),
+      this.store.subscribe(() => this.refresh()),
+    ];
+    const fonts = document.fonts;
+    if (fonts) {
+      // Text drawn before its font arrives would stay in the wrong one.
+      void Promise.all(['600', '700'].map((w) => fonts.load(`${w} 16px 'Josefin Sans'`, 'AĀĪ')))
+        .catch(() => undefined)
+        .then(() => {
+          this.names.remeasure();
+          this.wake();
+        });
+    }
+    this.refresh();
+    this.wake();
+
+    return () => {
+      off.forEach((f) => f());
+      calm.removeEventListener('change', onCalm);
+      document.removeEventListener('visibilitychange', onShow);
+      cancelAnimationFrame(this.raf);
+      window.clearTimeout(this.timer);
+      window.clearTimeout(this.lessonTimer);
+      this.raf = this.timer = 0;
+      this.drop(true);
+      this.pointers.clear();
+      this.pinch = null;
+      this.canvas = this.g = this.painter = this.under = this.over = null;
+      this.els = { tip: null, ring: null, lesson: null, say: null };
+    };
+  }
+
+  /** The window's size, in CSS pixels. The first call also places the view. */
+  resize(w: number, h: number): void {
+    const first = this.W === 0;
+    this.W = w;
+    this.H = h;
+    this.density = Math.min(2, window.devicePixelRatio || 1);
+    this.sizeCanvas();
+    const was = this.tall;
+    this.arrange();
+    this.measure();
+    if (first) {
+      const a = this.aim();
+      Object.assign(this.cam.view, { cx: a.x, cy: a.y });
+      this.whole(0);
+    } else if (was !== this.tall && !this.focus) this.whole(0);
+    else this.cam.view.z = Math.max(this.cam.view.z, this.cam.min);
+    this.wake();
+  }
+
+  setLayout(layout: SkyLayout): void {
+    this.layout = layout;
+    this.covers = layout.covers;
+    this.wake();
+  }
+
+  private sizeCanvas(): void {
+    for (const c of [this.canvas, this.under, this.over]) {
+      if (!c) continue;
+      c.width = Math.round(this.W * this.density);
+      c.height = Math.round(this.H * this.density);
+    }
+    this.layersGood = false;
+  }
+
+  /* ================================================== what is where ================================================== */
+
+  get compact(): boolean {
+    return this.W < COMPACT;
+  }
+
+  /** The verse whose panel is open. */
+  get selected(): number | null {
+    return this.ui.panel?.kind === 'verse' ? this.ui.panel.star : null;
+  }
+
+  get lens(): string | null {
+    return this.ui.lens;
+  }
+
+  get lensShown(): string | null {
+    return this.ui.lens ?? this.peek;
+  }
+
+  private get pulled(): number | null {
+    const h = this.hold;
+    return h?.moved && h.drag.kind === 'pull' ? h.drag.star : null;
+  }
+
+  get pulling(): boolean {
+    return this.pulled !== null || this.ui.linkFrom !== null || this.ui.choice !== null;
+  }
+
+  get hotLink(): number | null {
+    return this.hoverLink ?? (this.ui.panel?.kind === 'line' ? this.ui.panel.link : null);
+  }
+
+  get hotOwn(): string | null {
+    return this.hoverOwn ?? (this.ui.panel?.kind === 'line' ? this.ui.panel.own : null);
+  }
+
+  get hotChapter(): number | null {
+    return this.hoverChapter ?? (this.ui.lesson === 2 ? 2 : null);
+  }
+
+  nameIndex = (chapter: number) => this.model.count + chapter - 1;
+
+  /** Right under a chapter's own stars, wherever they are now. */
+  footOf(chapter: number): [number, number] {
+    const [fx, fy] = footHome(this.model, chapter, this.tall);
+    const [nx, ny] = nameHome(chapter, this.tall);
+    const n = this.nameIndex(chapter);
+    return [fx + this.x[n] - nx, fy + this.y[n] - ny];
+  }
+
+  /** Where a line bends: a gentle arc across the sky, straight inside a figure. */
+  bendOf(i: number, j: number, lane: number): [number, number] {
+    const x1 = this.x[i];
+    const y1 = this.y[i];
+    const dx = this.x[j] - x1;
+    const dy = this.y[j] - y1;
+    const d = Math.hypot(dx, dy) || 1;
+    const mx = x1 + dx / 2;
+    const my = y1 + dy / 2;
+    const arc = this.model.chapterOf[i] === this.model.chapterOf[j] || this.focus ? 0 : clamp(d * 0.14, 0, 150);
+    const side = -dy * mx + dx * my > 0 ? -1 : 1;
+    const by = arc * side + lane * 14;
+    return [mx - (dy / d) * by, my + (dx / d) * by];
+  }
+
+  /** How strongly a star is ringed: selected, on the keyboard, caught by the line, or under the pointer. */
+  ringOn(i: number): number {
+    if (i === this.selected || i === this.keyAt || i === this.ui.linkFrom || i === this.hold?.caught) return 0.95;
+    return i === this.hover && !this.hold ? 0.55 : 0;
+  }
+
+  /** How much a verse's number deserves room. 3 and up are part of what the reader is doing; below 0 is hidden. */
+  labelRank(i: number): number {
+    const { choice } = this.ui;
+    const star = this.centre;
+    const z = this.cam.view.z;
+    if (i === star || (choice && (i === choice.from || i === choice.to))) return 9;
+    if (this.hold?.caught === i) return 8;
+    if (this.focus) return this.focus.at.has(i) ? 5 : -1;
+    const source = this.pulled ?? this.ui.linkFrom;
+    if (source !== null) {
+      const s = this.likely(source).get(i);
+      return s !== undefined ? 3 + s : z > 1 ? this.model.weight[i] : -1;
+    }
+    if (choice) return -1;
+    if (star !== null && this.areJoined(star, i)) return 4;
+    if (this.selected !== null) return z > 1.1 ? this.model.weight[i] : -1;
+    return this.model.weight[i];
+  }
+
+  /** The star everything else is lit around. */
+  private get centre(): number | null {
+    return this.selected ?? this.pulled ?? this.ui.linkFrom ?? this.hover ?? this.keyAt;
+  }
+
+  private neighbours: { of: number; set: Set<number> } | null = null;
+
+  private areJoined(a: number, b: number): boolean {
+    if (this.neighbours?.of !== a) {
+      const set = new Set<number>();
+      for (const n of this.model.linksOf[a]) set.add(this.model.links[n].i).add(this.model.links[n].j);
+      for (const k of this.ownOf.get(a) ?? []) set.add(k.i).add(k.j);
+      set.delete(a);
+      this.neighbours = { of: a, set };
+    }
+    return this.neighbours.set.has(b);
+  }
+
+  private likely(star: number): Map<number, number> {
+    let m = this.likelyMemo.get(star);
+    if (!m) {
+      m = likelyPartners(this.model, star, this.tx, this.ty);
+      this.likelyMemo.set(star, m);
+    }
+    return m;
+  }
+
+  /** The reader's own lines at a verse. */
+  ownAt = (star: number): readonly OwnLine[] => this.ownOf.get(star) ?? [];
+
+  /* ---------- arrangement ---------- */
+
+  private takeHomes(): void {
+    for (let i = 0; i < this.model.count; i++) [this.homeX[i], this.homeY[i]] = starHome(this.model, i, this.tall);
+    for (let c = 1; c <= 18; c++) {
+      const n = this.nameIndex(c);
+      [this.homeX[n], this.homeY[n]] = nameHome(c, this.tall);
+    }
+  }
+
+  /** A tall window has its own arrangement of the same figures. */
+  private arrange(): void {
+    const { W, H, compact } = this;
+    // A phone's keyboard shortens the window. Only a change of width turns the sky there.
+    if (compact && W === this.arrangedFor) return;
+    this.arrangedFor = W;
+    const zoom = (w: number, h: number) =>
+      Math.min((W - (compact ? 0 : LIST_WIDTH)) / w, (H - (compact ? 176 : 134)) / h);
+    const tall = zoom(2230, 3310) > zoom(3300, 2100);
+    if (tall === this.tall) return;
+    this.tall = tall;
+    this.takeHomes();
+    this.aimStars();
+    this.x.set(this.tx);
+    this.y.set(this.ty);
+    this.vx.fill(0);
+    this.vy.fill(0);
+  }
+
+  private chapterOffset(c: number): Offset {
+    if (this.live?.chapter?.number === c) return this.live.chapter.offset;
+    return this.store.getState().work.chapters[c] ?? NONE;
+  }
+
+  private starOffset(i: number): Offset {
+    return this.live?.stars.get(i) ?? this.store.getState().work.stars[this.model.verses[i].id] ?? NONE;
+  }
+
+  /** Where a star belongs when no constellation is open. */
+  private placeOf(i: number): [number, number] {
+    const c = this.chapterOffset(this.model.chapterOf[i]);
+    const s = this.starOffset(i);
+    return [this.homeX[i] + c[0] + s[0], this.homeY[i] + c[1] + s[1]];
+  }
+
+  private targetOf(i: number): [number, number] {
+    const p = this.live?.gathered.get(i) ?? this.focus?.at.get(i);
+    return p && this.focus ? [this.focus.x + p[0], this.focus.y + p[1]] : this.placeOf(i);
+  }
+
+  /** Set where every star and name wants to be. */
+  private aimStars(): void {
+    for (let i = 0; i < this.model.count; i++) [this.tx[i], this.ty[i]] = this.targetOf(i);
+    for (let c = 1; c <= 18; c++) {
+      const n = this.nameIndex(c);
+      const o = this.chapterOffset(c);
+      this.tx[n] = this.homeX[n] + o[0];
+      this.ty[n] = this.homeY[n] + o[1];
+    }
+    const { lifted } = this;
+    if (!lifted?.up) return;
+    // Picked up, a constellation comes a little closer. It grows about its own middle, name and all.
+    let mx = 0;
+    let my = 0;
+    for (const i of lifted.stars) {
+      mx += this.tx[i] / lifted.stars.size;
+      my += this.ty[i] / lifted.stars.size;
+    }
+    const grow = (n: number) => {
+      this.tx[n] += (this.tx[n] - mx) * lifted.up * 0.05;
+      this.ty[n] += (this.ty[n] - my) * lifted.up * 0.05;
+    };
+    lifted.stars.forEach(grow);
+    if (lifted.chapter !== null) grow(this.nameIndex(lifted.chapter));
+  }
+
+  /** Everything there is to see, wherever it has been moved. */
+  private measure(): void {
+    let l = Infinity;
+    let r = -Infinity;
+    let t = Infinity;
+    let b = -Infinity;
+    const take = (x: number, y: number, w: number, h: number) => {
+      l = Math.min(l, x - w);
+      r = Math.max(r, x + w);
+      t = Math.min(t, y - h);
+      b = Math.max(b, y + h);
+    };
+    for (let i = 0; i < this.model.count; i++) take(...this.placeOf(i), 40, 40);
+    for (let c = 1; c <= 18; c++) {
+      const n = this.nameIndex(c);
+      const o = this.chapterOffset(c);
+      take(this.homeX[n] + o[0], this.homeY[n] + o[1], 170, 60);
+    }
+    this.cam.box = { x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t };
+    if (this.W) this.cam.min = this.fitZoom() * 0.8;
+  }
+
+  /* ---------- the free part of the window ---------- */
+
+  private free(): { x: number; y: number; w: number; h: number } {
+    const { compact, W, H, layout, ui } = this;
+    // On a small screen the top bar steps aside while a kind of line is chosen.
+    const top = !compact ? 64 : ui.choice ? 8 : 60;
+    let bottom = compact ? 116 : 70;
+    let left = 0;
+    let right = 0;
+    if (ui.panel) {
+      if (layout.sheetHeight) bottom = layout.sheetHeight;
+      else {
+        right = layout.panelWidth;
+        if (compact) bottom = 76;
+        else left = 200;
+      }
+    }
+    if (ui.choice && layout.cardSide) {
+      left = 0;
+      right = layout.cardSide;
+      bottom = 8;
+    } else if (ui.choice) bottom = layout.cardHeight + 28;
+    else if (ui.made) bottom += layout.madeHeight + (compact ? 0 : 16);
+    return { x: left, y: top, w: Math.max(120, W - right - left), h: Math.max(120, H - top - bottom) };
+  }
+
+  /** Where the middle of the view goes. */
+  private aim(): { x: number; y: number } {
+    const f = this.free();
+    return { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+  }
+
+  /** Where the whole sky may sit: clear of the list of kinds as well. */
+  private room(): { x: number; y: number; w: number; h: number } {
+    const f = this.free();
+    const x = Math.max(f.x, this.compact ? 0 : LIST_WIDTH);
+    return { x, y: f.y, w: f.x + f.w - x, h: f.h };
+  }
+
+  private fitZoom(): number {
+    const f = this.room();
+    const { box } = this.cam;
+    return Math.min((f.w - 12) / box.w, (f.h - 12) / box.h, 1);
+  }
+
+  /** Show the whole sky. */
+  whole = (ms?: number): void => {
+    this.measure();
+    const f = this.room();
+    const a = this.aim();
+    const z = this.fitZoom();
+    const { box } = this.cam;
+    this.cam.fly(box.x - (f.x + f.w / 2 - a.x) / z, box.y - (f.y + f.h / 2 - a.y) / z, z, this.calm, ms);
+    this.wake();
+  };
+
+  /** Bring these stars into view. */
+  private show(stars: readonly number[], pad = 90, closest = 1.35, also: readonly [number, number][] = []): void {
+    const f = this.free();
+    const xs = [...stars.map((i) => this.tx[i]), ...also.map((p) => p[0])];
+    const ys = [...stars.map((i) => this.ty[i]), ...also.map((p) => p[1])];
+    const [a, b] = [Math.min(...xs), Math.max(...xs)];
+    const [c, d] = [Math.min(...ys), Math.max(...ys)];
+    const z = Math.min(closest, (f.w - pad * 1.6) / (b - a + 1), (f.h - pad) / (d - c + 1));
+    this.cam.fly((a + b) / 2, (c + d) / 2, z, this.calm);
+    this.wake();
+  }
+
+  private flyTo(i: number, z: number, ms?: number): void {
+    this.cam.fly(this.tx[i], this.ty[i], z, this.calm, ms);
+    this.wake();
+  }
+
+  zoomBy = (by: number): void => {
+    const { view } = this.cam;
+    this.cam.fly(view.x, view.y, view.z * by, this.calm, 320);
+    this.wake();
+  };
+
+  /* ================================================== actions ================================================== */
+
+  /** Take in what the store holds now. Also runs when sync brings a change. */
+  private refresh(): void {
+    const { work, groups } = this.store.getState();
+    const { at, links, linksOf } = this.model;
+    const indexed = (v: string) => at.get(v);
+    this.groups = groups.map((group) => ({
+      group,
+      stars: group.verses.flatMap((v) => indexed(v) ?? []),
+    }));
+    this.ownOf = new Map();
+    const seen = new Map<string, number>();
+    this.own = work.lines.flatMap((line): OwnLine[] => {
+      const i = indexed(line.from);
+      const j = indexed(line.to);
+      if (i === undefined || j === undefined) return [];
+      const pair = i < j ? `${i}-${j}` : `${j}-${i}`;
+      const before = seen.get(pair) ?? linksOf[i].filter((n) => links[n].i === j || links[n].j === j).length;
+      seen.set(pair, before + 1);
+      return [{ line, i, j, lane: before, type: this.typeOf(line.type, line) }];
+    });
+    for (const k of this.own) {
+      for (const s of [k.i, k.j]) this.ownOf.set(s, [...(this.ownOf.get(s) ?? []), k]);
+    }
+    this.neighbours = null;
+    this.likelyMemo.clear();
+
+    const has = (id: string | null) => id !== null && work.lines.some((l) => l.id === id);
+    if (!has(this.hoverOwn)) this.hoverOwn = null;
+    const change: Partial<SkyUi> = {};
+    if (this.ui.made && !has(this.ui.made)) change.made = null;
+    if (this.ui.panel?.kind === 'line' && this.ui.panel.own && !has(this.ui.panel.own)) change.panel = null;
+    if (this.focus) {
+      const { key, at: was } = this.focus;
+      const same = this.groups.find((g) => g.group.key === key) ?? this.groups.find((g) => g.stars.some((s) => was.has(s)));
+      if (same) {
+        this.gatherGroup(same);
+        change.open = same.group.key;
+      } else {
+        this.focus = null;
+        change.open = null;
+      }
+    }
+    this.aimStars();
+    this.measure();
+    if (Object.keys(change).length) this.set(change);
+    this.wake();
+  }
+
+  private gatherGroup({ group, stars }: { group: Group; stars: number[] }): void {
+    const homes = stars.map((i) => this.placeOf(i));
+    const ids = stars.map((i) => this.model.verses[i].id);
+    const index = new Map(stars.map((s, k) => [s, k]));
+    const lines = this.own.flatMap((k): [number, number][] => {
+      const a = index.get(k.i);
+      const b = index.get(k.j);
+      return a !== undefined && b !== undefined && group.lines.some((l) => l.id === k.line.id) ? [[a, b]] : [];
+    });
+    const places = gather(ids, homes, lines, this.store.getState().work.gathered[group.key]);
+    const old = this.focus;
+    this.focus = {
+      key: group.key,
+      at: new Map(stars.map((s, k) => [s, places[k]])),
+      x: old ? old.x : homes.reduce((s, h) => s + h[0], 0) / homes.length,
+      y: old ? old.y : homes.reduce((s, h) => s + h[1], 0) / homes.length,
+    };
+  }
+
+  openGroup = (key: string): void => {
+    const found = this.groups.find((g) => g.group.key === key);
+    if (!found?.stars.length) return;
+    this.endLesson();
+    this.focus = null;
+    this.gatherGroup(found);
+    this.keyAt = null;
+    this.set({ open: key, panel: null, lens: null, made: null });
+    this.aimStars();
+    this.show(found.stars, 200, 1.25);
+    this.say(`Opened ${found.group.name ?? 'constellation'}, ${plural(found.stars.length, 'verse')}`);
+  };
+
+  leaveGroup = (): void => {
+    this.focus = null;
+    this.set({ open: null });
+    this.aimStars();
+    this.whole(1100);
+  };
+
+  setTool = (tool: Tool): void => {
+    this.set({ tool, linkFrom: tool === 'move' ? null : this.ui.linkFrom });
+    this.say(tool === 'move' ? 'Move. Drag a star or a constellation.' : 'Connect. Pull a line from a star.');
+  };
+
+  setLens = (lens: string | null): void => {
+    this.peek = null;
+    this.set({ lens, panel: this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
+    if (lens !== null && !this.compact && this.cam.view.z > 0.6 && !this.focus) this.whole();
+    this.say(lens === null ? 'All lines' : `${lens === 'own' ? 'Your own' : this.typeOf(lens).label} lines only`);
+  };
+
+  peekLens = (lens: string | null): void => {
+    this.peek = lens;
+    this.wake();
+  };
+
+  /** Light a line while its row in a panel is under the pointer. */
+  highlight = (link: number | null, own: string | null): void => {
+    this.hoverLink = link;
+    this.hoverOwn = own;
+    this.wake();
+  };
+
+  openVerse = (star: number, go = false): void => {
+    if (this.focus && !this.focus.at.has(star)) {
+      this.focus = null;
+      this.aimStars();
+    }
+    if (this.ui.lesson === 0 || this.ui.lesson === 3) this.endLesson();
+    this.clearHover();
+    this.set({ panel: { kind: 'verse', star }, made: null, open: this.focus ? this.ui.open : null });
+    const { view } = this.cam;
+    if (go) this.flyTo(star, Math.max(view.z, 0.85));
+    else {
+      const f = this.free();
+      const x = this.cam.sx(this.x[star]);
+      const y = this.cam.sy(this.y[star]);
+      if (x > f.x + f.w - 60 || x < f.x + 20 || y > f.y + f.h - 30) this.flyTo(star, view.z, 500);
+    }
+    this.say(this.nameOf(star));
+  };
+
+  openLine = (panel: { link: number | null; own: string | null }): void => {
+    this.clearHover();
+    this.set({ panel: { kind: 'line', ...panel }, made: null });
+  };
+
+  /** Open a line's panel and bring both its verses into view. */
+  goToLine = (own: string): void => {
+    const k = this.own.find((o) => o.line.id === own);
+    if (!k) return;
+    this.openLine({ link: null, own });
+    this.show([k.i, k.j]);
+  };
+
+  openMine = (): void => this.set({ panel: { kind: 'mine' }, made: null });
+
+  closePanel = (): void => {
+    this.hoverLink = this.hoverOwn = null;
+    this.set({ panel: null });
+  };
+
+  hideMade = (): void => {
+    if (this.ui.made) this.set({ made: null });
+  };
+
+  private nameOf(star: number): string {
+    const v = this.model.verses[star];
+    return v.theme ? `${v.id}, ${v.theme}` : v.id;
+  }
+
+  /* ---------- drawing a line ---------- */
+
+  /** Pick the other verse by tapping it or searching for it. */
+  startLink = (from: number): void => {
+    this.endLesson();
+    this.set({ linkFrom: from, panel: null, made: null, tool: 'connect' });
+    this.say(`Choose the verse to join with ${this.model.verses[from].id}`);
+  };
+
+  stopLink = (): void => this.set({ linkFrom: null });
+
+  openChoice(from: number, to: number): void {
+    this.clearHover();
+    this.keyAt = null;
+    this.set({
+      choice: { from, to, swapped: false, type: null },
+      panel: null,
+      made: null,
+      linkFrom: null,
+      lesson: this.ui.lesson === 0 ? 1 : this.ui.lesson,
+    });
+    this.flyTo(to, clamp(this.cam.view.z, 0.7, 1.6), 620);
+    const id = (i: number) => this.model.verses[i].id;
+    this.say(`Joined ${id(from)} to ${id(to)}. Choose a kind of line with the arrow keys.`);
+  }
+
+  preview = (type: string): void => {
+    const { choice } = this.ui;
+    if (!choice || choice.type === type || !this.canDraw(type)) return;
+    this.set({ choice: { ...choice, type } });
+  };
+
+  /** Whether the reader has not drawn this kind between these two verses yet. */
+  canDraw = (type: string): boolean => {
+    const { choice } = this.ui;
+    if (!choice) return false;
+    const id = (i: number) => this.model.verses[i].id;
+    return !hasLine(this.store.getState().work, id(choice.from), id(choice.to), type);
+  };
+
+  swap = (): void => {
+    const { choice } = this.ui;
+    if (choice) this.set({ choice: { ...choice, from: choice.to, to: choice.from, swapped: !choice.swapped } });
+  };
+
+  draw = (): void => {
+    const { choice, lesson } = this.ui;
+    if (!choice?.type || !this.canDraw(choice.type)) return;
+    const from = this.model.verses[choice.from].id;
+    const to = this.model.verses[choice.to].id;
+    const { type } = choice;
+    const { label } = this.typeOf(type);
+    const merge = joining(this.store.getState().work, from, to);
+    const id = newLineId(from, to, type);
+    this.born.set(id, 0);
+    this.flare[choice.to] = 1;
+    this.set({ choice: null });
+    this.store.change((w) => addLine(w, { id, from, to, type, note: '', strength: 5, label }));
+    this.set({ made: id });
+    buzz(12);
+    this.say(
+      `${label} line drawn from ${from} to ${to}.` +
+        (merge ? ` ${merge.loses} is now part of ${merge.keeps}. Undo keeps them apart.` : ''),
+    );
+    if (lesson === 1) this.teach(2);
+    this.canvas?.focus({ preventScroll: true });
+  };
+
+  closeChoice = (): void => {
+    const { choice } = this.ui;
+    if (!choice) return;
+    const [from, to] = choice.swapped ? [choice.to, choice.from] : [choice.from, choice.to];
+    this.back = { star: from, x: this.x[to], y: this.y[to], t: 0 };
+    this.set({ choice: null });
+    if (this.ui.lesson === 1) this.teach(0);
+    this.canvas?.focus({ preventScroll: true });
+  };
+
+  /* ---------- changing what is kept ---------- */
+
+  deleteLine = (id: string): void => {
+    this.hoverOwn = null;
+    if (this.store.change((w) => removeLine(w, id))) this.say('Line deleted. Undo brings it back.');
+  };
+
+  deleteGroup = (key: string): void => {
+    if (this.store.change((w) => removeGroup(w, key))) this.say('Deleted. Undo brings it back.');
+  };
+
+  noteLine = (id: string, text: string): void => {
+    if (this.store.change((w) => setNote(w, id, text))) this.say('Note kept');
+  };
+
+  nameGroup = (key: string, text: string): void => {
+    const next = this.store.name(key, text);
+    if (this.focus?.key === key) this.focus.key = next;
+    if (this.ui.open === key) this.set({ open: next });
+    const named = this.groups.find((g) => g.group.key === next)?.group.name;
+    if (named) this.say(`Named ${named}`);
+  };
+
+  putBack = (): void => {
+    if (this.store.change(putBack)) this.say('Every star is back in its place');
+  };
+
+  undo = (): void => {
+    if (this.store.undo()) this.say('Undone');
+  };
+
+  redo = (): void => {
+    if (this.store.redo()) this.say('Done again');
+  };
+
+  /** A verse picked in the search field. */
+  take = (id: string): void => {
+    const star = this.model.at.get(id);
+    if (star === undefined) return;
+    const from = this.ui.linkFrom;
+    if (from !== null) {
+      if (from !== star) this.openChoice(from, star);
+      return;
+    }
+    this.openVerse(star, true);
+  };
+
+  /* ================================================== the hand ================================================== */
+
+  private local(e: MouseEvent): [number, number] {
+    const r = this.canvas!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  private inFocus = (i: number) => !this.focus || this.focus.at.has(i);
+
+  private near(px: number, py: number, reach: number): number | null {
+    const { x, y } = this;
+    return nearestStar({ x, y, weight: this.model.weight }, this.cam.view, px, py, reach, this.inFocus);
+  }
+
+  private starAt(px: number, py: number, touch: boolean): number | null {
+    return this.near(px, py, starReach(this.cam.view.z, touch));
+  }
+
+  private chapterAt(px: number, py: number): number | null {
+    if (this.focus) return null;
+    const i = this.near(px, py, chapterReach(this.cam.view.z));
+    return i === null ? null : this.model.chapterOf[i];
+  }
+
+  private nameAt(px: number, py: number) {
+    return this.names.tags.find((t) => px > t.x - 8 && px < t.x + t.w + 8 && py > t.y - 8 && py < t.y + t.h + 8) ?? null;
+  }
+
+  private land(px: number, py: number, touch: boolean): Landing {
+    const tag = this.nameAt(px, py);
+    return {
+      tool: this.ui.tool,
+      touch,
+      zoom: this.cam.view.z,
+      focused: this.focus !== null,
+      linking: this.ui.linkFrom !== null,
+      star: this.starAt(px, py, touch),
+      name: tag?.target ?? null,
+      onLetters: !!tag && ('group' in tag.target || (px > tag.x && px < tag.x + tag.w && py > tag.y && py < tag.y + tag.h)),
+      insideChapter: this.chapterAt(px, py),
+    };
+  }
+
+  private lineAt(px: number, py: number): { link: number | null; own: string | null } | null {
+    const { cam, x, y } = this;
+    let best: { link: number | null; own: string | null } | null = null;
+    let least = 9;
+    const far = (i: number, j: number, lane: number) => {
+      const [bx, by] = this.bendOf(i, j, lane);
+      return distanceToCurve(px, py, [cam.sx(x[i]), cam.sy(y[i]), cam.sx(bx), cam.sy(by), cam.sx(x[j]), cam.sy(y[j])]);
+    };
+    if (!this.focus) {
+      this.model.links.forEach((k, n) => {
+        if (this.linkAlpha[n] <= 0.4) return;
+        const d = far(k.i, k.j, k.lane);
+        if (d < least) {
+          least = d;
+          best = { link: n, own: null };
+        }
+      });
+    }
+    for (const k of this.own) {
+      if (!this.inFocus(k.i) || !this.inFocus(k.j)) continue;
+      const d = far(k.i, k.j, k.lane) - 3;
+      if (d < least) {
+        least = d;
+        best = { link: null, own: k.line.id };
+      }
+    }
+    return best;
+  }
+
+  private down = (e: PointerEvent): void => {
+    if (e.button > 0 || !this.canvas) return;
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer has already gone.
+    }
+    this.canvas.focus({ preventScroll: true });
+    this.cam.stop();
+    this.endNudge();
+    this.keyAt = null;
+    this.hideTip();
+    const touch = e.pointerType === 'touch';
+    const [px, py] = this.local(e);
+    this.pointers.set(e.pointerId, { x: px, y: py, touch });
+    this.wake();
+    if (this.pointers.size === 2) {
+      // A second finger means pinch: whatever the first one had begun is let go, unsaved.
+      this.drop(true);
+      const [a, b] = [...this.pointers.values()];
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      return;
+    }
+    if (this.pointers.size > 2) return;
+    const landing = this.land(px, py, touch);
+    const closing = this.ui.choice !== null;
+    this.hold = {
+      drag: closing ? { kind: 'none' } : dragFrom(landing),
+      landing,
+      sx: px, sy: py, px, py,
+      moved: false,
+      ex: 0, ey: 0, evx: 0, evy: 0,
+      caught: null,
+      dwell: 0,
+      rest: false,
+      wx: this.cam.wx(px),
+      wy: this.cam.wy(py),
+      trail: [],
+    };
+    if (closing) this.closeChoice();
+    this.hoverChapter = this.hold.drag.kind === 'chapter' ? this.hold.drag.chapter : null;
+  };
+
+  private moveTo = (e: PointerEvent): void => {
+    const p = this.pointers.get(e.pointerId);
+    const [px, py] = this.local(e);
+    if (!p) {
+      if (!this.pointers.size && e.pointerType !== 'touch') this.look(px, py);
+      return;
+    }
+    const dx = px - p.x;
+    const dy = py - p.y;
+    p.x = px;
+    p.y = py;
+    this.wake();
+    if (this.pinch) {
+      if (this.pointers.size < 2) return;
+      const [a, b] = [...this.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      this.cam.pan(mx - this.pinch.x, my - this.pinch.y);
+      this.cam.zoomAt(mx, my, d / this.pinch.d);
+      this.pinch = { d, x: mx, y: my };
+      return;
+    }
+    const h = this.hold;
+    if (!h) return;
+    if (!h.moved) {
+      if (Math.hypot(px - h.sx, py - h.sy) < slop(p.touch)) return;
+      h.moved = true;
+      this.begin(h);
+    }
+    h.px = px;
+    h.py = py;
+    if (h.drag.kind === 'pan') {
+      this.cam.pan(dx, dy);
+      const now = performance.now();
+      h.trail.push([now, px, py]);
+      while (h.trail.length > 2 && now - h.trail[0][0] > 90) h.trail.shift();
+    }
+  };
+
+  private up = (e: PointerEvent): void => {
+    if (!this.pointers.delete(e.pointerId)) return;
+    if (this.pinch) {
+      // Lifting one finger of two leaves the other doing nothing, so the sky doesn't jump.
+      if (!this.pointers.size) this.pinch = null;
+      return;
+    }
+    const h = this.hold;
+    if (!h) return;
+    const cancelled = e.type === 'pointercancel';
+    this.drop(cancelled);
+    if (!h.moved && !cancelled && h.drag.kind !== 'none') this.tap(h);
+  };
+
+  private wheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    this.cam.stop();
+    const [px, py] = this.local(e);
+    const d = clamp(e.deltaY * (e.deltaMode ? 16 : 1), -160, 160);
+    this.cam.zoomAt(px, py, Math.exp(-d * (e.ctrlKey ? 0.011 : 0.0021)));
+    if (!this.pointers.size) this.look(px, py);
+    this.wake();
+  };
+
+  /** A press has turned into a drag. */
+  private begin(h: Hold): void {
+    const { drag } = h;
+    if (drag.kind === 'pull') {
+      h.ex = this.x[drag.star];
+      h.ey = this.y[drag.star];
+      this.set({ made: null, panel: this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
+      this.say(`Pulling a line from ${this.model.verses[drag.star].id}`);
+      return;
+    }
+    if (drag.kind === 'none' || drag.kind === 'pan') return;
+    this.live = { chapter: null, stars: new Map(), gathered: new Map() };
+    if (drag.kind === 'chapter') {
+      this.lifted = { chapter: drag.chapter, stars: new Set(this.model.chapters[drag.chapter].stars), up: 0 };
+    } else if (drag.kind === 'group') {
+      const stars = this.groups.find((g) => g.group.key === drag.group)?.stars ?? [];
+      this.lifted = { chapter: null, stars: new Set(stars), up: 0 };
+    }
+  }
+
+  /** Each frame while something is held. */
+  private carry(frames: number): void {
+    const h = this.hold;
+    if (!h?.moved || h.drag.kind === 'pan' || h.drag.kind === 'none') return;
+    const { cam } = this;
+    const pull = h.drag.kind === 'pull' ? h.drag.star : null;
+    const edge = pull !== null ? this.edgeVerses.find((q) => Math.hypot(q.x - h.px, q.y - h.py) < 30) : undefined;
+    this.hotEdge = edge?.star ?? null;
+
+    // Held at the edge, the sky slides past.
+    let ax = 0;
+    let ay = 0;
+    if (!edge && h.caught === null) {
+      const f = this.free();
+      const rim = 54;
+      ax = h.px < f.x + rim ? -1 : h.px > f.x + f.w - rim ? 1 : 0;
+      ay = h.py < rim ? -1 : h.py > this.H - rim ? 1 : 0;
+      if (h.rest) {
+        if (ax || ay) ax = ay = 0;
+        else h.rest = false;
+      }
+    }
+    if ((ax || ay) && !cam.flying) cam.pan(-ax * 9 * frames, -ay * 9 * frames);
+    if (edge) {
+      h.dwell += frames;
+      if (h.dwell > 22) {
+        h.dwell = -60;
+        h.rest = true;
+        this.flyTo(edge.star, Math.max(cam.view.z, 0.8));
+      }
+    } else h.dwell = 0;
+
+    const wx = cam.wx(h.px);
+    const wy = cam.wy(h.py);
+    if (pull !== null) return this.stretch(h, pull, wx, wy, frames);
+    if (!this.live) return;
+    const dx = wx - h.wx;
+    const dy = wy - h.wy;
+    const { work } = this.store.getState();
+    if (h.drag.kind === 'chapter') {
+      const o = work.chapters[h.drag.chapter] ?? NONE;
+      this.live.chapter = { number: h.drag.chapter, offset: [o[0] + dx, o[1] + dy] };
+    } else if (h.drag.kind === 'group') {
+      for (const i of this.lifted?.stars ?? []) this.shift(i, dx, dy);
+    } else if (h.drag.kind === 'star') this.shift(h.drag.star, dx, dy);
+    this.aimStars();
+  }
+
+  /** Move a star this far from where it is kept, without keeping it yet. */
+  private shift(i: number, dx: number, dy: number): void {
+    const live = (this.live ??= { chapter: null, stars: new Map(), gathered: new Map() });
+    const p = this.focus?.at.get(i);
+    if (p) {
+      live.gathered.set(i, [p[0] + dx, p[1] + dy]);
+      return;
+    }
+    const o = this.store.getState().work.stars[this.model.verses[i].id] ?? NONE;
+    live.stars.set(i, [o[0] + dx, o[1] + dy]);
+  }
+
+  /** The pulled line follows the hand, and catches a star when it comes near one. */
+  private stretch(h: Hold, from: number, wx: number, wy: number, frames: number): void {
+    const { cam } = this;
+    let j = this.near(h.px, h.py, catchReach(cam.view.z, h.landing.touch));
+    const home = Math.hypot(cam.sx(this.x[from]) - h.px, cam.sy(this.y[from]) - h.py);
+    if (j === from || home < 16) j = null;
+    if (j !== h.caught) {
+      h.caught = j;
+      if (j !== null) {
+        this.flare[j] = 1;
+        this.say(this.nameOf(j));
+        if (h.landing.touch) buzz(8);
+      }
+    }
+    const tx = j !== null ? this.x[j] : wx;
+    const ty = j !== null ? this.y[j] : wy;
+    if (this.calm) {
+      h.ex = tx;
+      h.ey = ty;
+    } else {
+      const k = j !== null ? 0.34 : 0.5;
+      h.evx = (h.evx + (tx - h.ex) * k * frames) * 0.5 ** frames;
+      h.evy = (h.evy + (ty - h.ey) * k * frames) * 0.5 ** frames;
+      h.ex += h.evx * frames;
+      h.ey += h.evy * frames;
+    }
+    if (j !== null && (h.landing.touch || cam.view.z <= 0.75)) this.tipOn(j, h.landing.touch);
+    else this.hideTip();
+  }
+
+  /** The hand lets go. `cancelled` keeps nothing: a second finger came down, or the system took the touch. */
+  private drop(cancelled: boolean): void {
+    const h = this.hold;
+    this.hold = null;
+    this.hoverChapter = null;
+    this.hotEdge = null;
+    this.edgeVerses = [];
+    if (!h?.moved) return;
+    this.wake();
+    const { drag } = h;
+    if (drag.kind === 'pull') {
+      this.hideTip();
+      if (!cancelled && h.caught !== null) this.openChoice(drag.star, h.caught);
+      else this.back = { star: drag.star, x: h.ex, y: h.ey, t: 0 };
+      return;
+    }
+    if (drag.kind === 'pan') {
+      if (cancelled || this.calm || h.trail.length < 2) return;
+      const a = h.trail[0];
+      const b = h.trail[h.trail.length - 1];
+      const now = performance.now();
+      const t = Math.max(16, now - a[0]);
+      if (now - b[0] < 60) this.cam.coast(((b[1] - a[1]) / t) * 16, ((b[2] - a[2]) / t) * 16);
+      return;
+    }
+    if (cancelled) {
+      this.live = null;
+      this.aimStars();
+      return;
+    }
+    if (this.keepLive()) {
+      this.say(drag.kind === 'star' ? `${this.model.verses[drag.star].id} moved` : 'Constellation moved');
+      if (this.ui.lesson === 2 && drag.kind !== 'star') this.teach(3);
+    }
+  }
+
+  /** Keep what was moved: one step for undo. */
+  private keepLive(): boolean {
+    const { live, focus } = this;
+    this.live = null;
+    if (!live) return false;
+    const { verses } = this.model;
+    const changed = this.store.change((w) => {
+      let next = w;
+      if (live.chapter) next = moveChapter(next, live.chapter.number, live.chapter.offset);
+      if (live.stars.size) next = moveStars(next, new Map([...live.stars].map(([i, o]) => [verses[i].id, o])));
+      if (live.gathered.size && focus) {
+        const all = new Map([...focus.at, ...live.gathered]);
+        next = arrangeGroup(next, focus.key, new Map([...all].map(([i, p]) => [verses[i].id, p])));
+      }
+      return next;
+    });
+    this.aimStars();
+    return changed;
+  }
+
+  private tap(h: Hold): void {
+    const l = h.landing;
+    const t = tapOn(l);
+    if (t.kind === 'link-to') {
+      const from = this.ui.linkFrom;
+      if (from !== null && t.star !== from) this.openChoice(from, t.star);
+      return;
+    }
+    if (t.kind === 'open-verse') return this.openVerse(t.star);
+    if (t.kind === 'open-group') return this.openGroup(t.group);
+    if (t.kind === 'zoom-chapter') return this.showChapter(t.chapter);
+    if (l.linking) return;
+    const far = l.touch && l.zoom < FAR && !l.focused;
+    const line = far ? null : this.lineAt(h.px, h.py);
+    if (line) return this.openLine(line);
+    if (l.zoom < 0.55 && l.insideChapter !== null) return this.showChapter(l.insideChapter);
+    const { panel } = this.ui;
+    if (panel?.kind === 'verse' || panel?.kind === 'line') this.closePanel();
+    this.hideMade();
+  }
+
+  private showChapter(c: number): void {
+    const { stars, title } = this.model.chapters[c];
+    this.show(stars, 60);
+    this.say(`Chapter ${c}, ${title}`);
+  }
+
+  /* ---------- the pointer passing over ---------- */
+
+  private look(px: number, py: number): void {
+    if (this.ui.choice) return;
+    const linking = this.ui.linkFrom !== null;
+    const star = this.starAt(px, py, false);
+    const tag = star === null || this.cam.view.z < 0.4 ? this.nameAt(px, py) : null;
+    const line = star === null && !tag && !linking ? this.lineAt(px, py) : null;
+    this.hover = tag ? null : star;
+    this.hoverGroup = tag && 'group' in tag.target ? tag.target.group : null;
+    this.hoverChapter =
+      tag && 'chapter' in tag.target
+        ? tag.target.chapter
+        : this.ui.tool === 'move' && this.hover === null && !line
+          ? this.chapterAt(px, py)
+          : null;
+    this.hoverLink = line?.link ?? null;
+    this.hoverOwn = line?.own ?? null;
+    this.canvas!.style.cursor =
+      this.hover !== null
+        ? linking ? 'pointer' : this.ui.tool === 'move' ? 'grab' : 'crosshair'
+        : this.hoverChapter !== null || this.hoverGroup !== null
+          ? 'grab'
+          : line ? 'pointer' : 'default';
+    if (this.hover !== null) this.tipOn(this.hover, false);
+    else if (line) {
+      const own = this.own.find((k) => k.line.id === line.own);
+      const k = own ?? this.model.links[line.link!];
+      const type = own ? own.type : this.typeOf(this.model.links[line.link!].type);
+      const { verses } = this.model;
+      this.tipText(type.label, `${verses[k.i].id}${type.directional ? ' → ' : ' and '}${verses[k.j].id}`);
+      this.tipFor = { x: px, y: py - 14 };
+    } else this.hideTip();
+    this.wake();
+  }
+
+  private clearHover(): void {
+    this.hover = this.hoverChapter = this.hoverLink = null;
+    this.hoverGroup = this.hoverOwn = null;
+    this.hideTip();
+    this.wake();
+  }
+
+  private tipText(strong: string, rest: string): void {
+    const { tip } = this.els;
+    if (!tip) return;
+    tip.children[0].textContent = strong;
+    tip.children[1].textContent = rest;
+    tip.hidden = false;
+  }
+
+  private tipOn(star: number, lift: boolean): void {
+    this.tipText(this.model.verses[star].id, this.model.verses[star].theme ?? '');
+    this.tipFor = { star, lift };
+  }
+
+  private hideTip(): void {
+    this.tipFor = null;
+    if (this.els.tip) this.els.tip.hidden = true;
+  }
+
+  /* ---------- the keyboard ---------- */
+
+  /** Handle a key pressed on the sky. Returns whether it meant something here. */
+  key(e: KeyboardEvent): boolean {
+    const { ui } = this;
+    const k = e.key;
+    const step: readonly [number, number] | undefined = (
+      { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] } as const
+    )[k as 'ArrowUp'];
+    if (ui.choice) {
+      if (k === 'Escape') this.closeChoice();
+      else if (step) this.stepType(step[0] + step[1]);
+      else if (k === 'Enter' && ui.choice.type) this.draw();
+      else return false;
+      return true;
+    }
+    if (k === 'Escape') {
+      if (ui.linkFrom !== null) this.stopLink();
+      else if (ui.lesson !== null) this.skipLesson();
+      else if (ui.made) this.hideMade();
+      else if (ui.panel) this.closePanel();
+      else if (this.focus) this.leaveGroup();
+      else return false;
+      return true;
+    }
+    const at = this.keyAt ?? this.selected;
+    if (step) {
+      if (at === null) {
+        const { cx, cy } = this.cam.view;
+        const start = this.near(cx, cy, Infinity);
+        if (start !== null) this.landOn(start);
+      } else if (ui.tool === 'move' && e.shiftKey) this.nudge(at, step, e.altKey);
+      else {
+        const next = this.starToward(at, step);
+        if (next !== null) this.landOn(next);
+      }
+      return true;
+    }
+    if (k === 'Enter' && at !== null) {
+      if (ui.linkFrom === null) this.openVerse(at);
+      else if (at !== ui.linkFrom) this.openChoice(ui.linkFrom, at);
+      return true;
+    }
+    if (k === 'c' || k === 'C') {
+      this.setTool('connect');
+      if (at !== null) {
+        this.keyAt = at;
+        this.startLink(at);
+      }
+    } else if (k === 'm' || k === 'M') this.setTool('move');
+    else if (k === '0') {
+      if (this.focus) this.leaveGroup();
+      else this.whole();
+    } else if (k === '+' || k === '=') this.zoomBy(1.5);
+    else if (k === '-') this.zoomBy(1 / 1.5);
+    else if ((k === 'Delete' || k === 'Backspace') && ui.panel?.kind === 'line' && ui.panel.own) this.deleteLine(ui.panel.own);
+    else return false;
+    return true;
+  }
+
+  keyUp(e: KeyboardEvent): void {
+    if (e.key === 'Shift' || e.key.startsWith('Arrow')) this.endNudge();
+  }
+
+  private stepType(by: number): void {
+    const { choice } = this.ui;
+    const free = this.types.filter((t) => this.canDraw(t.id));
+    if (!choice || !free.length) return;
+    const now = free.findIndex((t) => t.id === choice.type);
+    const next = free[now < 0 ? (by > 0 ? 0 : free.length - 1) : (now + by + free.length) % free.length];
+    this.preview(next.id);
+    this.say(`${next.label}. ${next.meaning}`);
+  }
+
+  private starToward(from: number, [dx, dy]: readonly [number, number]): number | null {
+    let best: number | null = null;
+    let least = Infinity;
+    for (let i = 0; i < this.model.count; i++) {
+      if (i === from || !this.inFocus(i)) continue;
+      const x = this.x[i] - this.x[from];
+      const y = this.y[i] - this.y[from];
+      const ahead = x * dx + y * dy;
+      const aside = Math.abs(x * dy) + Math.abs(y * dx);
+      if (ahead > 4 && aside < ahead * 1.6 && ahead + aside * 2 < least) {
+        least = ahead + aside * 2;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  private landOn(i: number): void {
+    this.endLesson();
+    this.keyAt = i;
+    if (this.ui.panel?.kind === 'verse') this.closePanel();
+    const from = this.ui.linkFrom;
+    const shares = from !== null && this.likely(from).has(i) ? `, shares ideas with ${this.model.verses[from].id}` : '';
+    this.say(this.nameOf(i) + shares);
+    const f = this.free();
+    const x = this.cam.sx(this.x[i]);
+    const y = this.cam.sy(this.y[i]);
+    const { z } = this.cam.view;
+    if (z < 0.6 || x < f.x + 80 || y < 90 || x > f.x + f.w - 80 || y > f.y + f.h - 60) this.flyTo(i, Math.max(z, 0.8), 380);
+    this.wake();
+  }
+
+  /** Shift and an arrow move the star, with Alt its constellation. Held down, it is one step for undo. */
+  private nudge(i: number, step: readonly [number, number], constellation: boolean): void {
+    const by = 12;
+    if (constellation && !this.focus) {
+      const c = this.model.chapterOf[i];
+      const o = this.chapterOffset(c);
+      this.live ??= { chapter: null, stars: new Map(), gathered: new Map() };
+      this.live.chapter = { number: c, offset: [o[0] + step[0] * by, o[1] + step[1] * by] };
+    } else {
+      const [x, y] = this.targetOf(i);
+      const kept = this.focus?.at.get(i);
+      const stored = this.store.getState().work.stars[this.model.verses[i].id] ?? NONE;
+      const c = this.chapterOffset(this.model.chapterOf[i]);
+      const [bx, by0] = kept && this.focus
+        ? [this.focus.x + kept[0], this.focus.y + kept[1]]
+        : [this.homeX[i] + c[0] + stored[0], this.homeY[i] + c[1] + stored[1]];
+      this.shift(i, x - bx + step[0] * by, y - by0 + step[1] * by);
+    }
+    this.aimStars();
+    this.wake();
+  }
+
+  private endNudge(): void {
+    if (this.live && !this.hold && this.keepLive()) this.say('Moved');
+  }
+
+  /* ================================================== the lesson ================================================== */
+
+  /** Show how to pull a line, once, to someone who has not drawn one. */
+  greet(): void {
+    let seen = true;
+    try {
+      seen = localStorage.getItem(SKY_LESSON_KEY) !== null;
+    } catch {
+      // Storage is blocked, so the lesson would come back every time. Leave it to the button.
+    }
+    if (seen || this.own.length || this.ui.lesson !== null) return;
+    this.lessonTimer = window.setTimeout(() => {
+      if (!this.ui.panel && !this.ui.choice && !this.hold && !this.focus) this.teach(0);
+    }, 1400);
+  }
+
+  startLesson = (): void => this.teach(0);
+
+  skipLesson = (): void => {
+    remember(SKY_LESSON_KEY);
+    this.set({ lesson: null });
+    this.whole(1300);
+  };
+
+  private endLesson(): void {
+    window.clearTimeout(this.lessonTimer);
+    if (this.ui.lesson === null) return;
+    remember(SKY_LESSON_KEY);
+    this.set({ lesson: null });
+  }
+
+  private teach(step: 0 | 1 | 2 | 3): void {
+    const { model } = this;
+    if (step === 0) {
+      if (this.focus) {
+        this.focus = null;
+        this.aimStars();
+      }
+      const a = model.at.get(LESSON_VERSE)!;
+      let b = a;
+      let least = Infinity;
+      for (const [j, s] of this.likely(a)) {
+        const d = Math.hypot(this.tx[j] - this.tx[a], this.ty[j] - this.ty[a]) / Math.sqrt(s);
+        if (d > 90 && d < least) {
+          least = d;
+          b = j;
+        }
+      }
+      this.lesson = { a, b };
+      this.ghost = 0;
+      this.set({ lesson: 0, tool: 'connect', lens: null, made: null, panel: null, open: null, linkFrom: null });
+      const f = this.free();
+      const w = Math.abs(this.tx[a] - this.tx[b]) + 1;
+      const h = Math.abs(this.ty[a] - this.ty[b]) + 1;
+      const z = Math.min(this.compact ? 1.05 : 1.3, (f.w * 0.55) / w, (f.h * 0.4) / h);
+      this.cam.fly((this.tx[a] + this.tx[b]) / 2, (this.ty[a] + this.ty[b]) / 2, z, this.calm, 1700);
+      return;
+    }
+    this.set({ lesson: step });
+    if (step === 2) {
+      const n = this.nameIndex(2);
+      this.show(model.chapters[2].stars, 60, 0.95, [[this.tx[n], this.ty[n] + (this.compact ? 330 : 170)]]);
+    }
+    if (step === 3) {
+      remember(SKY_LESSON_KEY);
+      this.lessonTimer = window.setTimeout(() => {
+        if (this.ui.lesson === 3) this.set({ lesson: null });
+      }, 4500);
+    }
+  }
+
+  /* ================================================== time ================================================== */
+
+  /** Something changed: draw again. */
+  wake = (): void => {
+    this.woken = true;
+    this.layersGood = false;
+    if (!this.g || this.raf) return;
+    window.clearTimeout(this.timer);
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private frame = (now: number): void => {
+    this.raf = 0;
+    const { g, painter, calm } = this;
+    if (!g || !painter || !this.W || document.hidden) return;
+    const began = performance.now();
+    const dt = clamp(now - this.last || 16, 1, 48);
+    this.last = now;
+    const frames = dt / 16.67;
+
+    let moving = this.woken;
+    this.woken = false;
+    if (this.cam.step(dt, this.aim(), calm)) moving = true;
+    this.carry(frames);
+    if (this.lift(frames)) moving = true;
+    const star = this.hold?.moved && this.hold.drag.kind === 'star' ? this.hold.drag.star : null;
+    if (springAll(this, frames, star, calm)) moving = true;
+    if (this.easeStars(frames)) moving = true;
+    if (this.easeLinks(frames)) moving = true;
+    if (this.hold || this.born.size) moving = true;
+    if (moving) this.layersGood = false;
+
+    this.paint(g, painter, now, frames, moving);
+    this.placeElements();
+
+    const { choice, lesson } = this.ui;
+    const lively = moving || this.woken || choice !== null || this.back !== null || (lesson === 0 && !calm);
+    const spent = performance.now() - began;
+    this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
+    if (moving) this.adapt(dt);
+    if (this.raf) return;
+    if (lively) this.raf = requestAnimationFrame(this.frame);
+    else if (!calm) {
+      // At rest only the twinkling is left, and that needs few frames.
+      this.timer = window.setTimeout(() => {
+        if (!this.raf) this.raf = requestAnimationFrame(this.frame);
+      }, 60);
+    }
+  };
+
+  /** On a device that can't keep up, draw fewer pixels. */
+  private adapt(dt: number): void {
+    this.slowFrames = dt > 26 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 2);
+    if (this.slowFrames < 24 || this.density <= 1) return;
+    this.slowFrames = 0;
+    this.density = Math.max(1, this.density - 0.5);
+    this.sizeCanvas();
+  }
+
+  private paint(g: CanvasRenderingContext2D, painter: Painter, now: number, frames: number, moving: boolean): void {
+    const d = this.density;
+    g.setTransform(d, 0, 0, d, 0, 0);
+    painter.g = g;
+    if (moving) {
+      painter.night();
+      painter.appLines();
+    } else {
+      this.keepLayers(painter);
+      painter.g = g;
+      g.drawImage(this.under!, 0, 0, this.W, this.H);
+    }
+    if (painter.ownLines(now, frames)) this.woken = true;
+    painter.stars(now);
+
+    const h = this.hold;
+    if (h?.moved && h.drag.kind === 'pull') {
+      painter.pulledLine(h.drag.star, this.cam.sx(h.ex), this.cam.sy(h.ey), PINK, now, 1, [h.evx, h.evy]);
+    }
+    const { choice, lesson } = this.ui;
+    if (choice) {
+      const [a, b] = choice.swapped ? [choice.to, choice.from] : [choice.from, choice.to];
+      const rgb = choice.type ? this.typeOf(choice.type).rgb : '216,207,195';
+      painter.pulledLine(a, this.cam.sx(this.x[b]), this.cam.sy(this.y[b]), rgb, now);
+    }
+    if (this.back) {
+      const { back } = this;
+      back.t += this.calm ? 1 : (frames * 16.67) / 300;
+      if (back.t >= 1) this.back = null;
+      else {
+        const u = 1 - ease(back.t);
+        const px = this.cam.sx(mix(this.x[back.star], back.x, u));
+        painter.pulledLine(back.star, px, this.cam.sy(mix(this.y[back.star], back.y, u)), PINK, now, u);
+      }
+    }
+    if (lesson === 0 && this.lesson && !h && !this.cam.flying && !this.calm) {
+      // A line draws itself from the first verse to the second, to show the pull.
+      const { a, b } = this.lesson;
+      this.ghost = (this.ghost + frames / 180) % 1;
+      const fade = clamp((0.92 - this.ghost) / 0.2, 0, 1) * clamp(this.ghost / 0.1, 0, 1);
+      const u = ease(clamp((this.ghost - 0.12) / 0.45, 0, 1));
+      const px = mix(this.cam.sx(this.x[a]), this.cam.sx(this.x[b]), u);
+      const py = mix(this.cam.sy(this.y[a]), this.cam.sy(this.y[b]), u);
+      painter.pulledLine(a, px, py, PINK, now, fade * 0.75);
+    }
+    if (moving) this.names.draw(g);
+    else g.drawImage(this.over!, 0, 0, this.W, this.H);
+  }
+
+  /** Draw the still parts once, while nothing moves. */
+  private keepLayers(painter: Painter): void {
+    if (this.layersGood) return;
+    const make = () => {
+      const c = document.createElement('canvas');
+      c.width = this.canvas!.width;
+      c.height = this.canvas!.height;
+      return c;
+    };
+    this.under ??= make();
+    this.over ??= make();
+    const d = this.density;
+    const under = this.under.getContext('2d')!;
+    under.setTransform(d, 0, 0, d, 0, 0);
+    painter.g = under;
+    painter.night();
+    painter.appLines();
+    const over = this.over.getContext('2d')!;
+    over.setTransform(d, 0, 0, d, 0, 0);
+    over.clearRect(0, 0, this.W, this.H);
+    this.names.draw(over);
+    this.layersGood = true;
+  }
+
+  /** A constellation in the hand rises, and settles when it is put down. */
+  private lift(frames: number): boolean {
+    const { lifted, hold } = this;
+    if (!lifted) return false;
+    const held = !!hold?.moved && (hold.drag.kind === 'chapter' || hold.drag.kind === 'group');
+    lifted.up += ((held ? 1 : 0) - lifted.up) * (this.calm ? 1 : approach(0.18, frames));
+    if (!held && lifted.up < 0.004) this.lifted = null;
+    this.aimStars();
+    return true;
+  }
+
+  /** Bring every star toward how bright it should be now. */
+  private easeStars(frames: number): boolean {
+    const { model, focus, ui, alpha, glow, flare, cam, W, H } = this;
+    const { choice } = ui;
+    const chapter = this.hotChapter;
+    const centre = this.centre;
+    const lessonFrom = ui.lesson === 0 && this.lesson && !cam.flying ? this.lesson.a : null;
+    const source = choice ? null : (this.pulled ?? ui.linkFrom ?? lessonFrom);
+    const partners = source !== null ? this.likely(source) : null;
+    const lens = this.lensShown;
+    let lit: Set<number> | null = null;
+    if (lens !== null) {
+      lit = new Set();
+      for (const k of this.own) if (lens === 'own' || k.type.id === lens) lit.add(k.i).add(k.j);
+      if (lens !== 'own') for (const k of model.links) if (k.type === lens) lit.add(k.i).add(k.j);
+    }
+    const lifted = this.lifted && this.lifted.up > 0.05 ? this.lifted.stars : null;
+    const caught = this.hold?.caught ?? null;
+    const rate = approach(0.18, frames);
+    const outside: [number, number, number, number][] = [];
+    let busy = false;
+    for (let i = 0; i < model.count; i++) {
+      let a = 0.92;
+      let b = 0;
+      if (focus) {
+        a = focus.at.has(i) ? 1 : 0.07;
+        b = focus.at.has(i) ? 0.35 : 0;
+      }
+      if (choice) {
+        const one = i === choice.from || i === choice.to;
+        a = one ? 1 : focus ? a * 0.4 : 0.2;
+        b = one ? 1 : 0;
+      } else if (partners && !focus) {
+        const s = partners.get(i);
+        a = i === source ? 1 : s ? 0.75 + s * 0.25 : 0.26;
+        b = i === source ? 1 : s ? s * 0.95 : 0;
+      } else if (lit && !focus) {
+        a = lit.has(i) ? 1 : 0.2;
+        b = lit.has(i) ? 0.3 : 0;
+      } else if (centre !== null) {
+        const joined = this.areJoined(centre, i);
+        if (!focus) a = i === centre || joined ? 1 : this.selected !== null ? 0.3 : 0.6;
+        if (i === centre) b = 1;
+        else if (joined && !focus) b = 0.55;
+      }
+      if (chapter !== null && model.chapterOf[i] === chapter && !focus) {
+        a = 1;
+        b = Math.max(b, 0.45);
+      }
+      if (lifted) {
+        if (lifted.has(i)) {
+          a = 1;
+          b = Math.max(b, 0.6);
+        } else a *= 0.4;
+      }
+      if (i === caught) b = 1.3;
+      if (Math.abs(a - alpha[i]) + Math.abs(b - glow[i]) > 0.02) busy = true;
+      alpha[i] += (a - alpha[i]) * rate;
+      glow[i] += (b - glow[i]) * rate;
+      if (flare[i] > 0.01) {
+        flare[i] *= 0.94 ** frames;
+        busy = true;
+      } else flare[i] = 0;
+
+      const s = this.pulled !== null ? partners?.get(i) : undefined;
+      if (s !== undefined && s > 0.72 && this.inFocus(i)) {
+        const x = cam.sx(this.x[i]);
+        const y = cam.sy(this.y[i]);
+        if (x < -20 || y < -20 || x > W + 20 || y > H + 20) outside.push([s, i, x, y]);
+      }
+    }
+    this.edgeVerses = this.pulled === null ? [] : this.placeAtEdge(outside);
+    return busy;
+  }
+
+  /** Up to four likely verses that are out of sight, as numbers at the edge nearest them. */
+  private placeAtEdge(outside: [number, number, number, number][]): SkyEngine['edgeVerses'] {
+    const f = this.free();
+    const cx = f.x + f.w / 2;
+    const cy = f.y + f.h / 2;
+    const out: SkyEngine['edgeVerses'] = [];
+    outside.sort((p, q) => q[0] - p[0]);
+    for (const [, star, x, y] of outside) {
+      const angle = Math.atan2(y - cy, x - cx);
+      const k = Math.min(
+        (f.w / 2 - 44) / Math.abs(Math.cos(angle) || 1e-6),
+        (f.h / 2 - 26) / Math.abs(Math.sin(angle) || 1e-6),
+      );
+      const px = cx + Math.cos(angle) * k;
+      const py = cy + Math.sin(angle) * k;
+      if (out.some((q) => Math.hypot(q.x - px, q.y - py) < 74)) continue;
+      out.push({ star, x: px, y: py, angle });
+      if (out.length === 4) break;
+    }
+    return out;
+  }
+
+  /** Bring every app line toward how bright, and whether in color, it should be now. */
+  private easeLinks(frames: number): boolean {
+    const { model, focus, linkAlpha, linkColor, pulling, selected } = this;
+    const { z } = this.cam.view;
+    const lens = this.lensShown;
+    const centre = this.centre;
+    const chapter = this.hotChapter;
+    const hot = this.hotLink;
+    const lifted = this.lifted && this.lifted.up > 0.05 ? this.lifted.stars : null;
+    const rate = approach(0.2, frames);
+    let busy = false;
+    for (let n = 0; n < model.links.length; n++) {
+      const k = model.links[n];
+      const inside = model.chapterOf[k.i] === model.chapterOf[k.j];
+      let a = k.figure ? 0.78 : inside ? clamp(z * 0.2, 0.05, 0.16) : clamp(z * 0.06, 0.018, 0.045);
+      let c = 0;
+      const touches = centre !== null && (k.i === centre || k.j === centre);
+      if (focus) a = focus.at.has(k.i) && focus.at.has(k.j) ? 0.35 : 0;
+      else if (lens !== null) {
+        c = k.type === lens ? 1 : 0;
+        a = c ? 0.82 : inside ? 0.05 : 0;
+      } else if (pulling) {
+        c = touches ? 1 : 0;
+        a = touches ? 0.5 : inside ? 0.14 : 0.015;
+      } else if (selected !== null) {
+        c = touches ? 1 : 0;
+        a = touches ? 0.95 : inside ? 0.13 : 0.015;
+      } else if (touches) {
+        c = 1;
+        a = 0.75;
+      }
+      if (chapter !== null && lens === null && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
+        a = k.figure ? 1 : 0.3;
+      }
+      if (n === hot) a = c = 1;
+      if (lifted) {
+        const ends = Number(lifted.has(k.i)) + Number(lifted.has(k.j));
+        a = ends === 2 ? (k.figure ? 1 : a) : ends === 1 ? 0.12 : a * 0.35;
+      }
+      if (Math.abs(a - linkAlpha[n]) + Math.abs(c - linkColor[n]) > 0.01) busy = true;
+      linkAlpha[n] += (a - linkAlpha[n]) * rate;
+      linkColor[n] += (c - linkColor[n]) * rate;
+    }
+    return busy;
+  }
+
+  /** The parts of the page that ride on the sky. */
+  private placeElements(): void {
+    const { tip, ring, lesson } = this.els;
+    const { W, cam, ui } = this;
+    if (tip && this.tipFor) {
+      const w = tip.offsetWidth;
+      const h = tip.offsetHeight;
+      let { x, y } = { x: 0, y: 0 };
+      if ('star' in this.tipFor) {
+        x = cam.sx(this.x[this.tipFor.star]);
+        y = cam.sy(this.y[this.tipFor.star]) - 20 - (this.tipFor.lift ? 46 : 0);
+      } else ({ x, y } = this.tipFor);
+      const top = y - h < 8 ? y + 44 : y - h;
+      tip.style.transform = `translate(${clamp(x - w / 2, 8, Math.max(8, W - w - 8))}px,${top}px)`;
+    }
+    if (ring && ui.choice) {
+      const at = ui.choice.swapped ? ui.choice.from : ui.choice.to;
+      ring.style.transform = `translate(${cam.sx(this.x[at])}px,${cam.sy(this.y[at])}px)`;
+    }
+    if (lesson && ui.lesson !== null) {
+      let x = cam.view.cx;
+      let y = 84;
+      let hidden = false;
+      if (ui.lesson === 0 && this.lesson) {
+        const { a, b } = this.lesson;
+        x = (cam.sx(this.x[a]) + cam.sx(this.x[b])) / 2;
+        y = Math.max(cam.sy(this.y[a]), cam.sy(this.y[b])) + 58;
+        hidden = cam.flying || !!this.hold?.moved;
+      } else if (ui.lesson === 2) {
+        const n = this.nameIndex(2);
+        x = cam.sx(this.x[n]);
+        y = cam.sy(this.y[n]) + 26;
+        hidden = !!this.hold?.moved;
+      }
+      lesson.style.opacity = hidden ? '0' : '1';
+      const f = this.free();
+      const w = lesson.offsetWidth;
+      const left = clamp(x - w / 2, 12, Math.max(12, W - w - 12));
+      const top = clamp(y, 70, Math.max(70, f.y + f.h - lesson.offsetHeight));
+      lesson.style.transform = `translate(${left}px,${top}px)`;
+    }
+  }
+}

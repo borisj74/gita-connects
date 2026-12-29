@@ -29,6 +29,11 @@ interface VerseDetailProps {
   isMobile?: boolean;
   /** "Connect to…": link this verse to another one picked from a list. */
   onConnectTo?: (fromId: string, toId: string) => void;
+  /**
+   * Shown beside the night sky, which has no cards: the button starts a line
+   * there, and these lists of lines stand in for the canvas's own.
+   */
+  sky?: { onConnect: () => void; lines: ReactNode };
 }
 
 type SectionKey = 'sanskrit' | 'transliteration' | 'translation' | 'commentary';
@@ -107,6 +112,7 @@ export default function VerseDetail({
   onNoteSaved,
   isMobile = false,
   onConnectTo,
+  sky,
 }: VerseDetailProps) {
   const { sheetClassName, sheetStyle, grabberProps } = useBottomSheet({
     enabled: isMobile && !!verseId,
@@ -140,7 +146,9 @@ export default function VerseDetail({
 
   // ↑ / ↓ page through the chapter while the panel is open. Left alone when
   // typing or when focus is on the canvas, where React Flow uses arrows to
-  // nudge the selected node.
+  // nudge the selected node. On the sky, arrows go from star to star unless
+  // focus is in this panel.
+  const onSky = !!sky;
   useEffect(() => {
     if (!verseId || !onNavigate) return;
     const onKey = (e: KeyboardEvent) => {
@@ -150,6 +158,7 @@ export default function VerseDetail({
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (target?.closest('.react-flow')) return;
+      if (onSky && !target?.closest('.verse-detail')) return;
       const dest = e.key === 'ArrowUp' ? prevId : nextId;
       if (!dest) return;
       e.preventDefault();
@@ -157,7 +166,7 @@ export default function VerseDetail({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [verseId, prevId, nextId, onNavigate]);
+  }, [verseId, prevId, nextId, onNavigate, onSky]);
 
   if (!verseId) {
     return (
@@ -200,7 +209,7 @@ export default function VerseDetail({
   const wordMeanings = live?.synonyms;
   const purport = live?.purport ?? [];
 
-  const addButton = (
+  const addButton = !sky && (
     <button
       type="button"
       className={`vd-add ${inNetwork ? 'in-network' : ''}`}
@@ -213,16 +222,16 @@ export default function VerseDetail({
     </button>
   );
 
-  const connectButton = onConnectTo && (
+  const connectButton = (sky || onConnectTo) && (
     <button
       type="button"
       className="vd-connect"
-      onClick={() => setPickingTarget(true)}
+      onClick={sky ? sky.onConnect : () => setPickingTarget(true)}
       onPointerDown={(e) => e.stopPropagation()}
       aria-label={`Connect ${verse.id} to another verse`}
     >
       <Link2 size={14} />
-      Connect to…
+      {sky ? 'Connect to another verse' : 'Connect to…'}
     </button>
   );
 
@@ -350,7 +359,7 @@ export default function VerseDetail({
             <>
               {verse.summaryDraft && (
                 <span className="unreviewed-badge vd-about-badge" title="Written with AI from the Sanskrit and the verse's concepts; not yet checked by a person">
-                  draft summary
+                  {sky ? 'AI-drafted summary, not reviewed yet' : 'draft summary'}
                 </span>
               )}
               <p className="vd-summary">{verse.summary.replace(/\*/g, '')}</p>
@@ -362,7 +371,7 @@ export default function VerseDetail({
                 <Tag size={12} aria-hidden="true" /> Key concepts
                 {verse.curated && !verse.reviewed && (
                   <span className="unreviewed-badge" title="Proposed by script; not yet checked by a person">
-                    unreviewed
+                    {sky ? 'Concepts proposed by machine, unreviewed' : 'unreviewed'}
                   </span>
                 )}
               </div>
@@ -382,8 +391,10 @@ export default function VerseDetail({
         </section>
       )}
 
+      {sky?.lines}
+
       {/* Connected verses: solid cards */}
-      {connectedVerses.length > 0 && (
+      {!sky && connectedVerses.length > 0 && (
         <section className="vd-section">
           <div className="vd-label">
             <Link2 size={13} />
@@ -427,7 +438,7 @@ export default function VerseDetail({
       )}
 
       {/* Suggested: ghost rows — an outline of a link that doesn't exist yet */}
-      {suggestions.length > 0 && (
+      {!sky && suggestions.length > 0 && (
         <section className="vd-section">
           <div className="vd-label">
             <Sparkles size={13} />

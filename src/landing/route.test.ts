@@ -15,6 +15,7 @@ describe('landing page routing', () => {
     ['gita-connects-autosave', JSON.stringify({ savedAt: 1, nodes: [{ id: '2.47' }], edges: [] })],
     ['gita-connects-saved-networks', JSON.stringify([{ id: 'a', name: 'Morning study' }])],
     ['gita-connects-notes', JSON.stringify({ '2.47': { text: 'act', updatedAt: 1 } })],
+    ['gita-connects-sky', JSON.stringify({ v: 1, lines: [{ id: 'a' }], chapters: {}, stars: {}, gathered: {} })],
     ['sb-abcdefgh-auth-token', JSON.stringify({ access_token: 'x' })],
   ])('sends a reader with %s to the canvas', (key, value) => {
     localStorage.setItem(key, value);

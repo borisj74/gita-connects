@@ -41,6 +41,8 @@ export interface SaveLoadControlsRef {
   openLoad: () => void;
   /** Overwrite the currently loaded network, or open the save dialog if none is loaded. */
   saveChanges: () => void;
+  /** Put a saved network on the canvas, as if picked from the list. */
+  openNetwork: (id: string) => void;
 }
 
 const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(function SaveLoadControls({
@@ -162,10 +164,21 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
     setNetworks(updated);
   };
 
+  const handleLoad = (network: SavedNetwork) => {
+    onLoadNetwork(network.nodes, network.edges, network.selectedVerseId);
+    setCurrentId(network.id);
+    setShowLoadModal(false);
+    setMenuOpen(false);
+  };
+
   useImperativeHandle(ref, () => ({
     openSave: handleOpenSaveModal,
     openLoad: handleOpenLibrary,
     saveChanges: handleSaveChanges,
+    openNetwork: (id) => {
+      const network = savedNetworks.find((n) => n.id === id);
+      if (network) handleLoad(network);
+    },
   }));
 
   const handleSave = () => {
@@ -207,13 +220,6 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
       setShowSaveModal(false);
       setSaveSuccess(null);
     }, 1500);
-  };
-
-  const handleLoad = (network: SavedNetwork) => {
-    onLoadNetwork(network.nodes, network.edges, network.selectedVerseId);
-    setCurrentId(network.id);
-    setShowLoadModal(false);
-    setMenuOpen(false);
   };
 
   const handleDeleteConfirm = () => {
