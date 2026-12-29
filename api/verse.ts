@@ -11,8 +11,9 @@
  * rather than a browser fetch because vedabase.io sends no CORS header, and
  * one endpoint keeps the attribution in one place.
  *
- * If this endpoint fails for any reason the client falls back to linking out,
- * so a parser break degrades to the previous behaviour rather than an error.
+ * If this endpoint fails for any reason the client says the translation could
+ * not be loaded and shows the rest of the verse, so a parser break never
+ * empties the panel.
  */
 import { parse, type HTMLElement } from 'node-html-parser';
 import { readFileSync } from 'node:fs';
@@ -203,6 +204,6 @@ export async function GET(request: Request): Promise<Response> {
       },
     );
   } catch {
-    return Response.json({ error: 'Vedabase is unreachable', source }, { status: 504 });
+    return Response.json({ error: 'The verse source is unreachable', source }, { status: 504 });
   }
 }

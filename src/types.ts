@@ -29,8 +29,8 @@ export interface VerseCuration {
  * `theme` and `summary` are absent and `concepts` is empty for uncurated
  * verses — most of the 701 — so treat `curated` as the flag for "has
  * scholarship attached". No English translation is carried: Prabhupada's
- * translation and purport are Bhaktivedanta Book Trust copyright, so the app
- * links out to vedabase.io via vedabaseUrl() rather than reproducing them.
+ * translation and purport are Bhaktivedanta Book Trust copyright, so they are
+ * fetched when shown (useVerseText) and never part of this data.
  */
 export interface Verse extends VerseText {
   theme?: string;

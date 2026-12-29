@@ -2,7 +2,6 @@ import { memo } from 'react';
 import { Handle, Position } from 'reactflow';
 import { X, Plus, AlignLeft, FilePlus2, Check, Link2 } from 'lucide-react';
 import type { Verse } from '../types.js';
-import { vedabaseUrl } from '../data/index.js';
 import { useVerseText } from '../hooks/useVerseText.js';
 import './VerseNode.css';
 
@@ -136,21 +135,9 @@ function VerseNode({ data }: VerseNodeProps) {
       )}
 
       {/* Standing in the transliteration without saying so reads as though it
-          were the translation. Name what is missing, and hand over a way to
-          read it anyway. */}
+          were the translation. Name what is missing. */}
       {text.status === 'unavailable' && (
-        <p className="node-translation-missing">
-          Translation unavailable.{' '}
-          <a
-            className="nodrag"
-            href={vedabaseUrl(verse)}
-            target="_blank"
-            rel="noreferrer noopener"
-            onClick={(e) => e.stopPropagation()}
-          >
-            Read {verse.id} on Vedabase
-          </a>
-        </p>
+        <p className="node-translation-missing">Translation unavailable.</p>
       )}
 
       <div className="node-concepts">

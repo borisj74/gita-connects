@@ -3,7 +3,7 @@ import {
   BookMarked, Tag, Link2, X, Plus, Check, Sparkles,
   ChevronDown, ChevronRight, ChevronUp,
 } from 'lucide-react';
-import { verses, connections, chapters, vedabaseUrl } from '../data/index.js';
+import { verses, connections, chapters } from '../data/index.js';
 import { useVerseText } from '../hooks/useVerseText.js';
 import { clusterLabel } from '../clusters.js';
 import { suggestSimilar, suggestionConnection } from '../suggestions.js';
@@ -302,16 +302,11 @@ export default function VerseDetail({
 
       <Disclosure id="translation" label="Translation" open={openSections.translation} onToggle={toggleSection}
         preview={live ? truncate(live.translation, 32) : undefined}>
-        {verseText.status === 'loading' && <div className="vd-muted">Loading from Vedabase…</div>}
+        {verseText.status === 'loading' && <div className="vd-muted">Loading the translation…</div>}
         {live && <div className="vd-card vd-translation">{live.translation}</div>}
         {verseText.status === 'unavailable' && (
           <div className="vd-muted">
-            The translation could not be loaded. It is fetched from Vedabase each time it is
-            shown and never stored here, so this verse can still be read at the source:{' '}
-            <a href={vedabaseUrl(verse)} target="_blank" rel="noreferrer noopener">
-              {verse.id} on Vedabase
-            </a>
-            .
+            The translation could not be loaded. Check your connection and open the verse again.
           </div>
         )}
       </Disclosure>
@@ -481,11 +476,10 @@ export default function VerseDetail({
       )}
 
       {/* The BBT credit their display-only permission requires whenever their
-          text is on screen. If the text fails to load, the message above links
-          to Vedabase instead. */}
+          text is on screen. Plain text: it names the holder and links nowhere. */}
       {live && (
         <footer className="vd-footer">
-          <div className="vedabase-attribution">{live.attribution}</div>
+          <div className="book-credit">{live.attribution}</div>
         </footer>
       )}
     </div>

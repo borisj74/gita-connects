@@ -676,11 +676,6 @@
   color: var(--ink-muted);
 }
 
-.node-translation-missing a {
-  color: var(--accent-terracotta-strong);
-  font-weight: 500;
-}
-
 /* Connection made: the source card gives a small nudge as the line leaves,
    the target card swells and rings in the connection's color as it lands
    (timed to the edge draw-in in ConnectionEdge.css). */

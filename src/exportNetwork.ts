@@ -5,8 +5,8 @@
  * framed to the nodes' bounds rather than the current scroll/zoom. The PDF
  * puts that image on page one and then lists the verses and links in text,
  * so it stays useful printed. Only our own words go in: theme, summary,
- * concepts, the reader's notes. Vedabase translations are never embedded
- * (Bhaktivedanta Book Trust permits display, not redistribution).
+ * concepts, the reader's notes. The translation shown on the cards is
+ * left out (Bhaktivedanta Book Trust permits display, not redistribution).
  */
 import { toPng } from 'html-to-image';
 import { getRectOfNodes, getTransformForBounds, type Node, type Edge } from 'reactflow';
@@ -31,6 +31,13 @@ const isChrome = (el: Element) =>
     el.classList.contains('react-flow__panel') ||
     el.classList.contains('connect-hint'));
 
+/**
+ * The book's translation on a card. Only its words are dropped: the box around
+ * them stays, so cards keep their size and the links still meet their edges.
+ */
+const isBookText = (node: globalThis.Node) =>
+  node instanceof Text && node.parentElement?.closest('.node-translation.is-fetched') != null;
+
 export async function captureCanvas(
   viewport: HTMLElement,
   nodes: Node[],
@@ -46,7 +53,7 @@ export async function captureCanvas(
     width,
     height,
     pixelRatio: 2,
-    filter: (el: Element) => !isChrome(el),
+    filter: (el: HTMLElement) => !isChrome(el) && !isBookText(el),
     style: {
       width: `${width}px`,
       height: `${height}px`,
@@ -173,7 +180,7 @@ export async function buildPdf(opts: PdfOptions): Promise<Blob> {
   ensure(lineH * 2);
   y = pageH - margin + 10;
   doc.setFontSize(8).setTextColor(...muted);
-  doc.text('Verse text is not included; read each verse at vedabase.io.', margin, y);
+  doc.text('Verse text is not included.', margin, y);
 
   return doc.output('blob');
 }

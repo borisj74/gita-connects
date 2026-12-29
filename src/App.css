@@ -99,6 +99,14 @@
 }
 
 
+/* The canvas, with the book credit under it when a card shows the translation */
+.canvas-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .main-content {
   flex: 1;
   display: flex;

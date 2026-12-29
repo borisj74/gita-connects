@@ -1,0 +1,17 @@
+/* A strip under the canvas, not a panel on it: undo, zoom, toasts, the connect
+   hint and the phone's Connect button already share the canvas's bottom edge. */
+.canvas-credit {
+  flex-shrink: 0;
+  padding: 5px 16px calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--beige-300);
+  background: #FBF8F4;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+[data-theme="dark"] .canvas-credit {
+  background: var(--beige-100);
+}

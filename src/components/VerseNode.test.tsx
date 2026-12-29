@@ -125,6 +125,8 @@ describe('VerseNode', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })));
       renderNode({ verse: { ...uncurated, id: '7.4' } });
       expect(await screen.findByText(uncurated.transliteration)).toBeInTheDocument();
+      expect(screen.getByText('Translation unavailable.')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
   });
 

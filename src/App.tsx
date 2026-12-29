@@ -6,6 +6,7 @@ import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
 import BrandLogo, { BrandMark } from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
+import CanvasCredit from './components/CanvasCredit.js';
 import VerseDetail from './components/VerseDetail.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
@@ -597,6 +598,7 @@ function App() {
 
         {!sidebarOpen && !isMobile && <BrandMark className="brand-mark-floating" />}
 
+        <div className="canvas-column">
         <div className="main-content">
           {/* Toolbar row: search centred, canvas tools to its right */}
           <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}>
@@ -817,6 +819,8 @@ function App() {
               />
             </ReactFlowProvider>
           </div>
+        </div>
+        <CanvasCredit verseIds={networkVerses} />
         </div>
 
         {selectedVerseId && (

@@ -453,7 +453,7 @@
   border-top: 1px solid var(--beige-200);
 }
 
-.vd-footer .vedabase-attribution {
+.vd-footer .book-credit {
   margin-top: 0;
   padding-top: 0;
   border-top: none;
@@ -888,7 +888,7 @@
 
 /* The Bhaktivedanta Book Trust's permission is display-only and requires this
    credit to appear with the text. Keep it visible — do not hide or truncate. */
-.vedabase-attribution {
+.book-credit {
   margin-top: 1rem;
   padding-top: 0.7rem;
   border-top: 1px solid var(--border);

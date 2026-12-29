@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 export interface VerseText {
   sanskrit: string;
@@ -22,7 +22,7 @@ export type VerseTextState =
  *
  * The Bhaktivedanta Book Trust permits this project to display that text but
  * not to redistribute it, so it is fetched per view and never stored. When the
- * fetch fails the caller falls back to linking out to vedabase.io, so a parser
+ * fetch fails the caller says so and shows the rest of the verse, so a parser
  * break or an outage degrades gracefully instead of emptying the panel.
  *
  * Pass a null id to stand down — the hook still runs, keeping hook order
@@ -32,6 +32,7 @@ export type VerseTextState =
 // once per session. Promises are cached too so concurrent mounts share one
 // request. Text lives in memory only, never in storage.
 const cache = new Map<string, VerseText | Promise<VerseText>>();
+const arrivals = new Set<() => void>();
 
 /** Fetch (or reuse) the translation for a verse id like "2.47". */
 export function fetchVerseText(verseId: string, signal?: AbortSignal): Promise<VerseText> {
@@ -44,6 +45,7 @@ export function fetchVerseText(verseId: string, signal?: AbortSignal): Promise<V
     .then((text: VerseText) => {
       if (!text.translation?.trim()) throw new Error('Empty translation');
       cache.set(verseId, text);
+      arrivals.forEach((notify) => notify());
       return text;
     })
     .catch((error: unknown) => {
@@ -58,6 +60,26 @@ export function fetchVerseText(verseId: string, signal?: AbortSignal): Promise<V
 export function cachedVerseText(verseId: string): VerseText | undefined {
   const hit = cache.get(verseId);
   return hit && !(hit instanceof Promise) ? hit : undefined;
+}
+
+const subscribeArrivals = (notify: () => void) => {
+  arrivals.add(notify);
+  return () => void arrivals.delete(notify);
+};
+
+/**
+ * The credit line owed for these verses, or null while none of them has its
+ * translation. The wording comes with the text, so it is written in one place.
+ */
+export function useBookCredit(verseIds: ReadonlySet<string>): string | null {
+  const read = useCallback(() => {
+    for (const id of verseIds) {
+      const credit = cachedVerseText(id)?.attribution;
+      if (credit) return credit;
+    }
+    return null;
+  }, [verseIds]);
+  return useSyncExternalStore(subscribeArrivals, read);
 }
 
 export function useVerseText(verseId: string | null): VerseTextState {
