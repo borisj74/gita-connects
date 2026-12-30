@@ -117,24 +117,7 @@
 }
 
 .sky-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   justify-self: start;
-}
-
-.sky-brand svg {
-  width: 30px;
-  height: 30px;
-}
-
-.sky-brand h1 {
-  font: 600 21px/1 var(--font-display);
-  white-space: nowrap;
-}
-
-.sky-brand em {
-  font-weight: 400;
 }
 
 .sky-tools {
@@ -1401,7 +1384,7 @@
     --sky-edge: 12px;
   }
 
-  .sky-brand h1,
+  .sky-brand .brand-logo-name,
   .sky-redo.sky-redo,
   .sky-zoom .sky-zoom-step {
     display: none;

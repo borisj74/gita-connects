@@ -13,6 +13,7 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
+/** The one logo, for the canvas and the sky. What stands around it sets its colour and its box. */
 export default function BrandLogo() {
   return (
     <div className="brand-logo">
