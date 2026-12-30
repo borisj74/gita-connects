@@ -44,6 +44,7 @@ import {
   persistWithSignal, useRemoteSettingsVersion, readPreferences, readCustomTypes,
 } from './settingsStore.js';
 import type { Concept } from './concepts.js';
+import { SkyLoading } from './sky/SkyLoading.js';
 import './App.css';
 
 // The night sky brings its own drawing code and font, so only its readers load them.
@@ -913,7 +914,7 @@ function App() {
       {shortcutsOpen && <ShortcutsOverlay initialTab={helpTab} onClose={() => setShortcutsOpen(false)} />}
 
       {skyOpen && (
-        <Suspense fallback={<div className="sky-opening" role="status">Opening the night sky…</div>}>
+        <Suspense fallback={<SkyLoading />}>
           <SkyView
             connectionTypes={connectionTypes}
             signedIn={session !== null}

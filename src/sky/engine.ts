@@ -8,6 +8,7 @@ import { SKY_LESSON_KEY, SKY_TAB_KEY } from './keys.js';
 import { likelyPartners } from './likely.js';
 import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.js';
 import { Names, type Held } from './names.js';
+import { Opening, type OpeningKind } from './opening.js';
 import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
 import { LightUp, PREVIEW } from './lightUp.js';
@@ -81,6 +82,12 @@ export interface SkyElements {
   tip: HTMLElement | null;
   ring: HTMLElement | null;
   say: HTMLElement | null;
+}
+
+/** What the page does when the sky's opening begins, and when it has ended by itself or was cut short. */
+export interface OpeningEvents {
+  begin(): void;
+  end(cutShort: boolean): void;
 }
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
@@ -222,6 +229,8 @@ export class SkyEngine {
   readonly linkPart: Float32Array;
   /** While what is lit changes. */
   lighting: LightUp | null = null;
+  /** While the sky opens. */
+  opening: Opening | null = null;
   /** How far along each new line is, while it draws itself. */
   readonly born = new Map<string, number>();
 
@@ -261,6 +270,11 @@ export class SkyEngine {
   private restGood = false;
   /** What is kept changed during a drag, and stars outside the hand are still on their way. */
   private restMoves = false;
+
+  private onOpening: OpeningEvents | null = null;
+  /** The names and numbers, drawn once to fade in when the sky opens. */
+  private words: HTMLCanvasElement | null = null;
+  private firstDrawn = false;
 
   private raf = 0;
   private timer = 0;
@@ -386,6 +400,7 @@ export class SkyEngine {
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onCalm = () => {
       this.calm = calm.matches;
+      if (this.calm) this.endOpening();
       this.wake();
     };
     onCalm();
@@ -442,6 +457,7 @@ export class SkyEngine {
         .catch(() => undefined)
         .then(() => {
           this.names.remeasure();
+          this.words = null;
           this.restGood = false;
           this.wake();
         });
@@ -465,14 +481,42 @@ export class SkyEngine {
       this.pointers.clear();
       this.pinch = null;
       this.space = this.ctrl = false;
+      this.opening = this.onOpening = this.words = null;
       this.canvas = this.g = this.painter = this.night = this.rest = null;
       this.els = { tip: null, ring: null, say: null };
     };
   }
 
+  /** Whether to show the sky without an opening: with reduced motion, or for a certain verse or constellation. */
+  get opensAtOnce(): boolean {
+    return !this.g || this.calm || this.ui.panel !== null || this.ui.open !== null;
+  }
+
+  /** Open the sky slowly. Call it before the first `resize`, so that nothing is seen before. */
+  startOpening(kind: OpeningKind, on: OpeningEvents): void {
+    this.opening = new Opening(kind, this.model, this.homeX, this.homeY);
+    this.onOpening = on;
+    this.firstDrawn = false;
+  }
+
+  /** Show the whole sky at once. Does nothing when it is already there. */
+  endOpening = (): void => this.closeOpening(true);
+
+  private closeOpening(cutShort: boolean): void {
+    if (!this.opening) return;
+    const on = this.onOpening;
+    this.opening = this.onOpening = this.words = null;
+    // What the pointer rests on can light up now.
+    this.under = this.at;
+    this.wake();
+    on?.end(cutShort);
+  }
+
   /** The window's size, in CSS pixels. The first call also places the view. */
   resize(w: number, h: number): void {
     const first = this.W === 0;
+    // Its clouds were made for the size it was.
+    if (!first && (w !== this.W || h !== this.H)) this.endOpening();
     this.W = w;
     this.H = h;
     this.density = Math.min(2, window.devicePixelRatio || 1);
@@ -1764,7 +1808,7 @@ export class SkyEngine {
 
   private look(px: number, py: number): void {
     this.at = [px, py];
-    if (!this.canvas) return;
+    if (!this.canvas || this.opening) return;
     if (this.ui.choice || this.ui.explore) {
       this.canvas.style.cursor = this.space && !this.ui.explore ? 'grab' : 'default';
       return;
@@ -1973,7 +2017,7 @@ export class SkyEngine {
   /* ================================================== the lesson ================================================== */
 
   /** Show how to pull a line, once, to someone who has not drawn one. */
-  greet(): void {
+  greet(after = 1400): void {
     let seen = true;
     try {
       seen = localStorage.getItem(SKY_LESSON_KEY) !== null;
@@ -1983,7 +2027,7 @@ export class SkyEngine {
     if (seen || this.own.length || this.ui.lesson !== null) return;
     this.lessonTimer = window.setTimeout(() => {
       if (!this.ui.panel && !this.ui.choice && !this.hold && !this.focus) this.startLesson();
-    }, 1400);
+    }, after);
   }
 
   startLesson = (): void => {
@@ -2088,6 +2132,7 @@ export class SkyEngine {
     const { g, painter, calm, cam, drawn } = this;
     if (!g || !painter || !this.W || document.hidden) return;
     const began = performance.now();
+    this.openFurther(now);
     const dt = this.last ? clamp(now - this.last, 1, 48) : 16.67;
     this.last = now;
     const frames = dt / 16.67;
@@ -2131,7 +2176,7 @@ export class SkyEngine {
 
     if (changed) {
       // First, because it can empty the canvas.
-      this.adapt(dt);
+      if (!this.opening) this.adapt(dt);
       this.paint(g, painter, now, frames, still);
       this.placeElements();
       if (this.ui.lesson !== null && !cam.flying && !this.hold) {
@@ -2144,9 +2189,20 @@ export class SkyEngine {
     if (!more) this.lighting = null;
     if (this.raf) return;
     // At rest there is nothing to draw, so nothing runs.
-    if (changed || this.woken || !still || (this.hold?.moved && this.live)) this.raf = requestAnimationFrame(this.frame);
+    if (changed || this.woken || this.opening || !still || (this.hold?.moved && this.live)) this.raf = requestAnimationFrame(this.frame);
     else this.last = 0;
   };
+
+  private openFurther(now: number): void {
+    const { opening } = this;
+    if (!opening) return;
+    this.woken = true;
+    // The first picture takes the longest to draw, so the clock starts with the second.
+    if (!this.firstDrawn) return void (this.firstDrawn = true);
+    if (!opening.running) this.onOpening?.begin();
+    opening.step(now);
+    if (opening.ended) this.closeOpening(false);
+  }
 
   /** Begin to light other verses, from how bright each one is now. */
   private light(lit: SkyLit | null, full: number, now: number): void {
@@ -2217,7 +2273,10 @@ export class SkyEngine {
     // The words first find their places, because lines stop for them.
     if (!lifted) this.names.lay(g, still);
     painter.gaps = this.names.gaps(lifted, 'held');
-    g.setTransform(d, 0, 0, d, 0, 0);
+    // While the sky opens, the whole picture grows about the middle of the star map.
+    const { opening } = this;
+    const k = opening?.scale ?? 1;
+    g.setTransform(d * k, 0, 0, d * k, d * (1 - k) * this.cam.sx(0), d * (1 - k) * this.cam.sy(0));
     painter.g = g;
     if (lifted) {
       // The rest of the sky is one picture, dimmed by laying the night over it.
@@ -2276,8 +2335,24 @@ export class SkyEngine {
       painter.pulledLine(a, mix(at[0], to[0], u), mix(at[1], to[1], u), PINK, null, fade * 0.75);
       painter.pressHere(at[0], at[1], swell);
     }
-    if (lifted) this.names.paint(g, lifted, 'held');
+    if (opening) {
+      if (!opening.words) return;
+      this.words ??= this.drawWords();
+      g.globalAlpha = opening.words;
+      g.drawImage(this.words, 0, 0, this.W, this.H);
+      g.globalAlpha = 1;
+    } else if (lifted) this.names.paint(g, lifted, 'held');
     else this.names.paint(g);
+  }
+
+  private drawWords(): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = this.canvas!.width;
+    c.height = this.canvas!.height;
+    const g = c.getContext('2d')!;
+    g.setTransform(this.density, 0, 0, this.density, 0, 0);
+    this.names.paint(g);
+    return c;
   }
 
   /** The walkthrough's example line is drawing itself: twice, and then it stays. */
