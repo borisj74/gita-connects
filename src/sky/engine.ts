@@ -10,6 +10,7 @@ import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.j
 import { Names, type Held } from './names.js';
 import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
+import { LightUp } from './lightUp.js';
 import { approach, ease, gather, mix, springAll } from './physics.js';
 import type { SkyStore } from './store.js';
 import { themeOf, type SkyLit, type SkyTheme } from './themes.js';
@@ -212,8 +213,15 @@ export class SkyEngine {
   readonly alpha: Float32Array;
   readonly glow: Float32Array;
   readonly flare: Float32Array;
+  /** How much of the warm light of a lit verse each star has. */
+  readonly warm: Float32Array;
   readonly linkAlpha: Float32Array;
   readonly linkColor: Float32Array;
+  /** How strong the warm line between two lit verses is, and how much of it is drawn, from its earlier verse. */
+  readonly linkWarm: Float32Array;
+  readonly linkPart: Float32Array;
+  /** While what is lit changes. */
+  lighting: LightUp | null = null;
   /** How far along each new line is, while it draws itself. */
   readonly born = new Map<string, number>();
 
@@ -291,6 +299,8 @@ export class SkyEngine {
   private peek: Lens | null = null;
   /** What the stars and lines were last eased toward. */
   private easedFor: SkyLit | null = null;
+  /** The choice that has lit up in order. Coming back to it, all its verses light up together. */
+  private greeted: Lens | null = null;
   /** The star the keyboard is on. */
   private keyAt: number | null = null;
   private tipFor: { star: number; lift: boolean } | { x: number; y: number } | null = null;
@@ -317,8 +327,11 @@ export class SkyEngine {
     this.alpha = new Float32Array(n).fill(0.92);
     this.glow = new Float32Array(n);
     this.flare = new Float32Array(n);
+    this.warm = new Float32Array(n);
     this.linkAlpha = new Float32Array(this.model.links.length);
     this.linkColor = new Float32Array(this.model.links.length);
+    this.linkWarm = new Float32Array(this.model.links.length);
+    this.linkPart = new Float32Array(this.model.links.length).fill(1);
     this.takeHomes();
     this.refresh();
     this.x.set(this.tx);
@@ -1285,7 +1298,7 @@ export class SkyEngine {
     };
     if (!this.focus) {
       this.model.links.forEach((k, n) => {
-        if (this.linkAlpha[n] <= 0.4) return;
+        if (this.linkAlpha[n] <= 0.4 && this.linkWarm[n] * this.linkPart[n] < 0.8) return;
         const d = far(k.i, k.j, k.lane);
         if (d < least) {
           least = d;
@@ -2068,7 +2081,15 @@ export class SkyEngine {
     const { lit } = this;
     // With reduced motion a theme or word is there at once, and gone at once.
     const pace = calm && lit !== this.easedFor ? Infinity : frames;
+    if (lit !== this.easedFor) this.light(lit, now);
     this.easedFor = lit;
+    if (!this.peek && !this.pulling) this.greeted = this.ui.lens;
+    if (calm) this.lighting = null;
+    const more = this.lighting?.at(now);
+    if (this.lighting) {
+      changed = true;
+      this.restGood = false;
+    }
     if (this.easeStars(pace, frames)) changed = true;
     if (this.easeLinks(pace)) changed = true;
     if (this.names.step(frames, calm)) changed = true;
@@ -2087,11 +2108,21 @@ export class SkyEngine {
       const spent = performance.now() - began;
       this.frameMs = this.frameMs ? this.frameMs * 0.95 + spent * 0.05 : spent;
     }
+    if (!more) this.lighting = null;
     if (this.raf) return;
     // At rest there is nothing to draw, so nothing runs.
     if (changed || this.woken || !still || (this.hold?.moved && this.live)) this.raf = requestAnimationFrame(this.frame);
     else this.last = 0;
   };
+
+  /** Begin to light other verses, from how bright each one is now. */
+  private light(lit: SkyLit | null, now: number): void {
+    if (this.calm) return;
+    const kind = !lit ? 'away' : this.peek || sameLens(this.ui.lens, this.greeted) ? 'together' : 'order';
+    this.lighting = new LightUp(now, kind, lit, this.model.links, this);
+    this.names.hold();
+    this.painter?.hold();
+  }
 
   /** Whether a star or name that is not in the hand is still on its way to its place. */
   private othersMove({ chapter, stars }: Held): boolean {
@@ -2266,7 +2297,7 @@ export class SkyEngine {
 
   /** Bring every star toward how bright it should be now. */
   private easeStars(pace: number, frames: number): boolean {
-    const { model, focus, ui, alpha, glow, flare, cam, W, H } = this;
+    const { model, focus, ui, alpha, glow, warm, flare, cam, W, H, lighting } = this;
     const { choice } = ui;
     const chapter = this.hotChapter;
     const centre = this.centre;
@@ -2286,7 +2317,7 @@ export class SkyEngine {
     let busy = false;
     for (let i = 0; i < model.count; i++) {
       // The rest of the sky is a kept picture meanwhile.
-      if (lifted && !lifted.has(i)) continue;
+      if (lifted && !lifted.has(i) && !lighting) continue;
       let a = 0.92;
       let b = 0;
       if (focus) {
@@ -2298,8 +2329,8 @@ export class SkyEngine {
         a = one ? 1 : focus ? a * 0.4 : 0.2;
         b = one ? 1 : 0;
       } else if (lit) {
+        // Its glow is the warm light, which has a strength of its own.
         a = lit.stars[i] ? 1 : 0.2;
-        b = lit.stars[i] ? 0.6 : 0;
         if (i === centre) a = b = 1;
       } else if (partners && !focus) {
         const s = partners.get(i);
@@ -2319,14 +2350,21 @@ export class SkyEngine {
         a = 1;
         b = Math.max(b, 0.45);
       }
-      if (lifted) {
+      if (lifted?.has(i)) {
         a = 1;
         b = Math.max(b, 0.6);
       }
       if (i === caught) b = 1.3;
-      if (Math.abs(a - alpha[i]) + Math.abs(b - glow[i]) > 0.02) busy = true;
-      alpha[i] += (a - alpha[i]) * rate;
-      glow[i] += (b - glow[i]) * rate;
+      if (!lighting) {
+        const w = lit?.stars[i] ? 1 : 0;
+        if (Math.abs(w - warm[i]) > 0.02) busy = true;
+        warm[i] += (w - warm[i]) * rate;
+      }
+      if (!lighting?.star(i, a, b, this)) {
+        if (Math.abs(a - alpha[i]) + Math.abs(b - glow[i]) > 0.02) busy = true;
+        alpha[i] += (a - alpha[i]) * rate;
+        glow[i] += (b - glow[i]) * rate;
+      }
       if (flare[i] > 0.01) {
         flare[i] *= 0.94 ** frames;
         busy = true;
@@ -2367,7 +2405,7 @@ export class SkyEngine {
 
   /** Bring every app line toward how bright, and whether in color, it should be now. */
   private easeLinks(pace: number): boolean {
-    const { model, focus, linkAlpha, linkColor, pulling, selected } = this;
+    const { model, focus, linkAlpha, linkColor, linkWarm, linkPart, pulling, selected, lighting } = this;
     const { z } = this.cam.view;
     const { kind, lit } = this;
     const centre = this.centre;
@@ -2378,14 +2416,17 @@ export class SkyEngine {
     let busy = false;
     for (let n = 0; n < model.links.length; n++) {
       const k = model.links[n];
-      if (lifted && !lifted.has(k.i) && !lifted.has(k.j)) continue;
+      const held = !!lifted && (lifted.has(k.i) || lifted.has(k.j));
+      if (lifted && !held && !lighting) continue;
       const inside = model.chapterOf[k.i] === model.chapterOf[k.j];
       let a = k.figure ? 0.78 : inside ? clamp(z * 0.2, 0.05, 0.16) : clamp(z * 0.06, 0.018, 0.045);
       let c = 0;
+      let w = lit?.lines[n] ? 1 : 0;
       const touches = centre !== null && (k.i === centre || k.j === centre);
       if (focus) a = focus.at.has(k.i) && focus.at.has(k.j) ? 0.35 : 0;
       else if (lit) {
-        a = lit.lines[n] ? 0.5 : k.figure ? 0.14 : inside ? 0.03 : 0;
+        // Under a line between two lit verses too: the warm one draws itself over it.
+        a = k.figure ? 0.14 : inside ? 0.03 : 0;
       } else if (kind !== null) {
         c = k.type === kind ? 1 : 0;
         a = c ? 0.82 : inside ? 0.05 : 0;
@@ -2402,14 +2443,26 @@ export class SkyEngine {
       if (chapter !== null && kind === null && !lit && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
         a = k.figure ? 1 : 0.3;
       }
-      if (n === hot) a = c = 1;
-      if (lifted) {
-        if (!lifted.has(k.i) || !lifted.has(k.j)) a = 0.12;
-        else if (k.figure) a = 1;
+      if (n === hot) {
+        a = c = 1;
+        w = 0;
       }
-      if (Math.abs(a - linkAlpha[n]) + Math.abs(c - linkColor[n]) > 0.01) busy = true;
+      if (held) {
+        if (!lifted.has(k.i) || !lifted.has(k.j)) {
+          a = 0.12;
+          w = 0;
+        } else if (k.figure) {
+          a = 1;
+          w = 0;
+        }
+      }
+      if (lighting?.line(n, a, c, w, this)) continue;
+      if (Math.abs(a - linkAlpha[n]) + Math.abs(c - linkColor[n]) + Math.abs(w - linkWarm[n]) > 0.01) busy = true;
       linkAlpha[n] += (a - linkAlpha[n]) * rate;
       linkColor[n] += (c - linkColor[n]) * rate;
+      linkWarm[n] += (w - linkWarm[n]) * rate;
+      if (1 - linkPart[n] > 0.01) busy = true;
+      linkPart[n] += (1 - linkPart[n]) * rate;
     }
     return busy;
   }

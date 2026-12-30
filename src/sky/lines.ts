@@ -79,7 +79,7 @@ function inside(q: Curve, [x, y, w, h]: Box): [number, number][] {
 export const crosses = (q: Curve, box: Box): boolean => inside(q, box).length > 0;
 
 /** The part of a curve from `a` to `b`. */
-function partOf(q: Curve, a: number, b: number): Curve {
+export function partOf(q: Curve, a: number, b: number): Curve {
   const [x1, y1] = along(q, a);
   const [x2, y2] = along(q, b);
   const bend = (p0: number, c: number, p1: number) => (1 - a) * (1 - b) * p0 + (a + b - 2 * a * b) * c + a * b * p1;
