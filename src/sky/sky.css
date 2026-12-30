@@ -278,7 +278,7 @@
   pointer-events: none;
 }
 
-.sky-kinds,
+.sky-explore,
 .sky-modes,
 .sky-zoom {
   position: relative;
@@ -291,18 +291,24 @@
   pointer-events: auto;
 }
 
-.sky-kinds {
+.sky-explore {
+  grid-column: 1;
   /* Its sheet comes up over the other two. */
   z-index: 1;
   justify-self: start;
 }
 
+.sky-modes {
+  grid-column: 2;
+}
+
 .sky-zoom {
+  grid-column: 3;
   justify-self: end;
 }
 
 .sky .sky-modes button,
-.sky .sky-kinds-button {
+.sky .sky-explore-button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -327,15 +333,15 @@
   border-color: transparent;
 }
 
-.sky .sky-kinds-button.is-lit {
+.sky .sky-explore-button.is-lit {
   padding-right: 8px;
 }
 
-.sky .sky-kinds-button[aria-expanded='true'] {
+.sky .sky-explore-button[aria-expanded='true'] {
   background: var(--sky-line);
 }
 
-.sky .sky-kinds-clear {
+.sky .sky-explore-clear {
   display: grid;
   place-items: center;
   width: 44px;
@@ -346,14 +352,22 @@
 
 @media (hover: hover) {
   .sky .sky-zoom .sky-icon-button:hover,
-  .sky .sky-kinds-button:hover,
-  .sky .sky-kinds-clear:hover {
+  .sky .sky-explore-button:hover,
+  .sky .sky-explore-clear:hover {
     background: var(--sky-line);
   }
 
-  .sky .sky-kinds-clear:hover {
+  .sky .sky-explore-clear:hover {
     color: var(--ink-strong);
   }
+}
+
+/* One star for every theme: on the sky a color says the kind of a line. */
+.sky-theme-star {
+  flex: none;
+  justify-self: center;
+  fill: #ffdca0;
+  stroke: #ffdca0;
 }
 
 /* A short line between two stars, in the color the kind has on the sky. */
@@ -396,16 +410,16 @@
   background: #fff6e6;
 }
 
-/* ---------- the kinds of line, over their button ---------- */
+/* ---------- connections and themes, over their button ---------- */
 /* The sky measures this box, so only the card inside it is animated. */
-.sky-kinds-panel {
+.sky-explore-panel {
   position: absolute;
   left: -1px;
   bottom: calc(100% + 8px);
-  width: 272px;
+  width: 296px;
 }
 
-.sky-kinds-card {
+.sky-explore-card {
   display: flex;
   flex-direction: column;
   /* The top bar, the controls and the gaps between. */
@@ -425,12 +439,57 @@
   }
 }
 
-/* The button is right under it: the panel needs a title and a close button only as a sheet. */
-.sky-kinds-card header {
+.sky-explore-card header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--sky-line);
+}
+
+/* The button is right under it: the panel needs a close button only as a sheet. */
+.sky-explore-card header .sky-icon-button {
   display: none;
 }
 
-.sky-kinds-list {
+.sky-explore-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.sky .sky-explore-tabs button {
+  position: relative;
+  height: 44px;
+  padding: 0 10px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.sky .sky-explore-tabs button[aria-selected='true'] {
+  color: var(--ink-strong);
+}
+
+.sky-explore-tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px -1px;
+  height: 2px;
+  background: var(--ink-strong);
+}
+
+.sky .sky-explore-tabs button:focus-visible {
+  outline-offset: -4px;
+}
+
+.sky-explore-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sky-explore-list {
   flex: 1;
   min-height: 0;
   padding: 6px;
@@ -440,7 +499,7 @@
   scrollbar-color: var(--sky-line-2) transparent;
 }
 
-.sky .sky-kinds-list button {
+.sky .sky-explore-list button {
   display: grid;
   grid-template-columns: 22px 1fr auto;
   gap: 10px;
@@ -454,41 +513,96 @@
   white-space: nowrap;
 }
 
-.sky .sky-kinds-list button.is-own {
+.sky .sky-explore-list button.is-own {
   margin-top: 6px;
 }
 
-.sky-kinds-list small {
+.sky-explore-list small {
   font-size: 13px;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.sky .sky-kinds-list button[aria-pressed='true'] {
+.sky .sky-explore-list button[aria-pressed='true'] {
   color: var(--ink-strong);
   box-shadow: inset 0 0 0 1px var(--sky-line-2);
 }
 
-.sky .sky-kinds-list button:focus-visible {
+.sky .sky-explore-list button:focus-visible {
   outline-offset: -2px;
 }
 
 @media (hover: hover) {
-  .sky .sky-kinds-list button:hover {
+  .sky .sky-explore-list button:hover {
     background: var(--sky-line);
     color: var(--ink-strong);
   }
 }
 
-/* As high as the longest meaning, so the rows never move. */
-.sky-kinds-card p {
+/* As high as the longest text, so the rows never move, and as high on both tabs, so the tabs don't either. */
+.sky-explore-card {
+  --about: 116px;
+  --note: 42px;
+}
+
+.sky-explore-about {
   flex: none;
-  height: 98px;
+  height: var(--about);
   padding: 9px 16px;
   border-top: 1px solid var(--sky-line);
   font-size: 13px;
   line-height: 20px;
   color: var(--ink-body);
+}
+
+/* The list of themes is 6px shorter: it has no row set apart. */
+.sky-explore-about:has(+ .sky-explore-note) {
+  height: calc(var(--about) + 6px - var(--note));
+}
+
+.sky-explore-note {
+  flex: none;
+  height: var(--note);
+  padding: 0 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+
+/* ---------- the theme's name in the verse panel ---------- */
+.sky .vd-theme-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+/* Easy to hit with a finger, without taking more room. */
+.sky .vd-theme-button::after {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
+}
+
+.sky .vd-theme-button svg {
+  flex: none;
+  fill: #ffdca0;
+  stroke: #ffdca0;
+}
+
+.sky .vd-theme-button:focus-visible {
+  outline-offset: 4px;
+}
+
+@media (hover: hover) {
+  .sky .vd-theme-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 
 /* ---------- the walkthrough, above the controls ---------- */
@@ -1225,8 +1339,8 @@
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 66px);
   }
 
-  /* The kinds of line come up as a sheet, over the controls. */
-  .sky-kinds-panel {
+  /* The panel comes up as a sheet, over the controls. */
+  .sky-explore-panel {
     position: fixed;
     left: 50%;
     bottom: 0;
@@ -1234,7 +1348,7 @@
     transform: translateX(-50%);
   }
 
-  .sky-kinds-card {
+  .sky-explore-card {
     max-height: calc(100vh - 72px);
     max-height: calc(100dvh - 72px);
     padding-bottom: env(safe-area-inset-bottom);
@@ -1243,25 +1357,26 @@
     animation: sky-rise 0.3s var(--sky-ease);
   }
 
-  .sky-kinds-card header {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 8px 0 20px;
+  .sky-explore-card header {
+    padding: 4px 8px 0 4px;
   }
 
-  .sky-kinds-card h2 {
-    font: 600 24px/1.15 var(--font-display);
+  .sky-explore-card header .sky-icon-button {
+    display: grid;
   }
 
-  .sky .sky-kinds-list button {
+  .sky .sky-explore-list button {
     height: 44px;
   }
 
-  .sky-kinds-card p {
-    height: 58px;
-    padding: 8px 20px;
+  .sky-explore-card {
+    --about: 78px;
+    --note: 24px;
+  }
+
+  .sky-explore-about,
+  .sky-explore-note {
+    padding-inline: 20px;
   }
 
   .sky.has-panel .sky-controls,
@@ -1277,14 +1392,38 @@
 
 /* Too narrow for a name beside the other controls: the icon, or the color of the lit kind. */
 @media (max-width: 619px) {
-  .sky .sky-kinds-button {
+  .sky .sky-explore-button {
     justify-content: center;
     width: 44px;
     padding: 0;
   }
 
-  .sky-kinds-button span {
+  .sky-explore-button span {
     display: none;
+  }
+
+  /* A theme has no color to know it by, so its name stands on a line of its own above the controls. */
+  .sky-explore.is-theme {
+    position: absolute;
+    /* Measured from the whole bar, not from its column. */
+    grid-column: auto;
+    left: max(var(--sky-edge), env(safe-area-inset-left));
+    bottom: calc(100% + 8px);
+    max-width: calc(100% - 2 * var(--sky-edge));
+  }
+
+  .sky .is-theme .sky-explore-button {
+    width: auto;
+    padding: 0 8px 0 14px;
+  }
+
+  .is-theme .sky-explore-button span {
+    display: inline;
+  }
+
+  .sky.has-theme .sky-made,
+  .sky.has-theme .sky-lesson {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px);
   }
 
   .sky .sky-button.is-primary {
@@ -1298,14 +1437,15 @@
 }
 
 @media (min-width: 1100px) and (max-width: 1159px) {
-  .sky.has-panel .sky-kinds-button.is-lit span {
+  .sky.has-panel .sky-explore:not(.is-theme) .sky-explore-button.is-lit span {
     display: none;
   }
 }
 
 @media (max-width: 429px) {
-  .sky-kinds-card p {
-    height: 78px;
+  .sky-explore-card {
+    --about: 100px;
+    --note: 38px;
   }
 
   .sky .sky-modes button {
@@ -1322,7 +1462,7 @@
     gap: 6px;
   }
 
-  .sky .sky-kinds-clear {
+  .sky .sky-explore-clear {
     width: 28px;
   }
 

@@ -9,7 +9,7 @@ import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
 import { ChoiceCard, KindRing } from './ChoiceCard.js';
 import { COMPACT, SkyEngine } from './engine.js';
 import './fonts.js';
-import { Kinds } from './Kinds.js';
+import { Explore } from './Explore.js';
 import { KeptField, LinePanel, MyConstellations, NameField } from './panels.js';
 import { Pair, SidePanel, TypeDot, VerseLines } from './parts.js';
 import { SkySearch, type SkySearchRef } from './SkySearch.js';
@@ -33,7 +33,7 @@ function layoutOf(root: HTMLElement) {
       const r = el.getBoundingClientRect();
       return [r.left - box.left, r.top - box.top, r.width, r.height] as const;
     });
-  const panels = rectsOf('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-kinds-panel');
+  const panels = rectsOf('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-explore-panel');
   const beside = root.classList.contains('is-beside');
   const card = root.querySelector('.sky-choice')?.getBoundingClientRect();
   return {
@@ -83,7 +83,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const ring = useRef<HTMLDivElement>(null);
   const say = useRef<HTMLParagraphElement>(null);
   const search = useRef<SkySearchRef>(null);
-  const kindsButton = useRef<HTMLButtonElement>(null);
+  const exploreButton = useRef<HTMLButtonElement>(null);
   const sizes = useRef<ResizeObserver | null>(null);
 
   // The reader's own kinds can change under it, from another device.
@@ -116,7 +116,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   useLayoutEffect(() => {
     const el = root.current!;
     engine.setLayout(layoutOf(el));
-    el.querySelectorAll('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-kinds-panel, [data-cover]').forEach((part) =>
+    el.querySelectorAll('.verse-detail, .sky-side, .sky-choice, .sky-made, .sky-explore-panel, [data-cover]').forEach((part) =>
       sizes.current?.observe(part),
     );
   }, [engine, ui, state, isMobile, compact, beside]);
@@ -152,15 +152,15 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         search.current?.focus();
         return;
       }
-      if (e.key === 'Escape' && engine.ui.kinds) {
+      if (e.key === 'Escape' && engine.ui.explore) {
         e.preventDefault();
-        engine.showKinds(false);
-        kindsButton.current?.focus();
+        engine.showExplore(false);
+        exploreButton.current?.focus();
         return;
       }
       // A focused button keeps Enter; a panel, a list or a verse in the card keeps the arrows, to page and scroll.
       if (e.key === 'Enter' && target?.closest('button')) return;
-      if (e.key.startsWith('Arrow') && target?.closest('.verse-detail, .sky-side, .sky-joined-words, .sky-kinds-panel')) return;
+      if (e.key.startsWith('Arrow') && target?.closest('.verse-detail, .sky-side, .sky-joined-words, .sky-explore-panel')) return;
       if (engine.key(e)) e.preventDefault();
     };
     const onKeyUp = (e: KeyboardEvent) => engine.keyUp(e);
@@ -193,7 +193,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   return (
     <div
       ref={root}
-      className={`sky ${panel ? 'has-panel' : ''} ${choice ? 'is-choosing' : ''} ${beside ? 'is-beside' : ''}`}
+      className={`sky ${panel ? 'has-panel' : ''} ${choice ? 'is-choosing' : ''} ${beside ? 'is-beside' : ''} ${ui.lens?.of === 'theme' ? 'has-theme' : ''}`}
       data-theme="dark"
     >
       <canvas
@@ -263,12 +263,13 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
       )}
 
       <div className="sky-controls">
-        <Kinds
+        <Explore
           engine={engine}
-          open={ui.kinds}
+          open={ui.explore}
+          tab={ui.tab}
           lens={ui.lens}
           own={state.work.lines.length}
-          button={kindsButton}
+          button={exploreButton}
           backToSky={backToSky}
         />
         <div className="sky-modes" role="radiogroup" aria-label="What dragging a star does" data-cover>
@@ -334,7 +335,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         />
       )}
 
-      {madeLine && !choice && !panel && !(ui.kinds && compact) && (
+      {madeLine && !choice && !panel && !(ui.explore && compact) && (
         <section className="sky-card sky-made" aria-label="The line you drew">
           <Pair from={madeLine.line.from} to={madeLine.line.to} directional={madeLine.type.directional}>
             <TypeDot color={madeLine.type.color} />
@@ -380,6 +381,11 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
           sky={{
             onConnect: () => {
               engine.startLink(panel.star);
+              backToSky();
+            },
+            onTheme: () => {
+              const { cluster } = verses[panel.star];
+              if (cluster) engine.setLens({ of: 'theme', id: cluster });
               backToSky();
             },
             lines: <VerseLines engine={engine} star={panel.star} own={engine.ownAt(panel.star)} />,

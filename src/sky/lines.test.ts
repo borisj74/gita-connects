@@ -135,7 +135,7 @@ describe('words and lines on the sky', () => {
     engine.openVerse(star('3.19'));
     draw();
     expect(struck()).toEqual([]);
-    engine.setLens('sequential');
+    engine.setLens({ of: 'kind', id: 'sequential' });
     engine.showChapter(2);
     draw();
     expect(struck()).toEqual([]);

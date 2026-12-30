@@ -76,6 +76,20 @@ interface Theme {
   w: number;
 }
 
+/** How many of a chapter's verses the lit theme has, beside the chapter's name. */
+interface Tally {
+  title: Title;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+}
+
+/** The size of a tally, below that of the names. */
+const TALLY = 11;
+/** A tally this close to another chapter's name could be taken for that chapter's. */
+const APART = 20;
+
 /** The stars in the reader's hand, for drawing them apart from the rest of the sky. */
 export interface Held {
   chapter: number | null;
@@ -107,6 +121,13 @@ export class Names {
   private themes: Theme[] = [];
   private countAt: readonly [number, number] = [0, 0];
   private countWidth = 0;
+  /** The tallies that show. */
+  tallies: Tally[] = [];
+  /** On which side of its name each chapter's tally found room, and for which theme. */
+  private tallySides = new Map<number, number>();
+  private talliedFor: unknown = null;
+  /** How far the tallies have come in, from 0 to 1. */
+  private tallyIn = 1;
   /** The numbers as last worked out at rest, and at what zoom. While the sky moves they stay by their stars. */
   private settled: StarNumber[] = [];
   private settledThemes: Theme[] = [];
@@ -155,9 +176,9 @@ export class Names {
 
   /** Everything a layout depends on once the sky is at rest. */
   private reasons(): readonly unknown[] {
-    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups } = this.sky;
+    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, theme } = this.sky;
     const { x, y, z, cx, cy } = cam.view;
-    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups];
+    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, theme];
   }
 
   /**
@@ -180,6 +201,7 @@ export class Names {
     if (still) this.verseNumbers(g, used, taken);
     else this.keepNumbers(g, taken);
     this.countVerses(g, taken);
+    this.tallyVerses(g, used, taken, still);
     this.numbered = new Set(this.shown.map((n) => n.i));
     this.laidFor = this.late ? null : reasons;
     if (this.late) sky.wake();
@@ -187,8 +209,10 @@ export class Names {
 
   /** New numbers fade in. Returns whether any still is. */
   step(frames: number, instant: boolean): boolean {
-    if (this.comeIn >= 1) return false;
-    this.comeIn = instant ? 1 : Math.min(1, this.comeIn + frames / 11);
+    if (this.comeIn >= 1 && this.tallyIn >= 1) return false;
+    const by = instant ? 1 : frames / 11;
+    this.comeIn = Math.min(1, this.comeIn + by);
+    this.tallyIn = Math.min(1, this.tallyIn + by);
     return true;
   }
 
@@ -265,13 +289,18 @@ export class Names {
       if (this.count === null || !('chapter' in t.target) || t.target.chapter !== hotChapter) continue;
       boxes.push([this.countAt[0] + dx + this.countWidth / 2, this.countAt[1] + dy, this.countWidth / 2 + AIR, 7 + AIR]);
     }
+    for (const t of this.tallies) {
+      if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
+      const [dx, dy] = this.carried(t.title);
+      boxes.push([t.x + dx + t.w / 2, t.y + dy, (t.w / 2 + AIR) * this.tallyIn, (digits(TALLY) / 2 + AIR) * this.tallyIn]);
+    }
     return new Gaps(boxes, W, H);
   }
 
   /** Draw the words where they were laid out, or have been carried since. `which` leaves out the held ones, or all others. */
   paint(g: CanvasRenderingContext2D, held: Held | null = null, which: 'held' | 'rest' = 'rest'): void {
     const sky = this.sky;
-    const { cam, x, y, alpha, model, hotChapter } = sky;
+    const { cam, x, y, alpha, model, hotChapter, theme } = sky;
     const wanted = (inHand: boolean) => !held || inHand === (which === 'held');
     const tracks = 'letterSpacing' in g;
     g.textBaseline = 'middle';
@@ -307,7 +336,10 @@ export class Names {
         title(this.spaced(g, t.rows[0]), t.x + dx, top + t.h / 2, t.size);
         continue;
       }
-      g.globalAlpha = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
+      // With a theme on, the names of the chapters it runs through stand out.
+      const inTheme = 'chapter' in t.target && theme?.chapters.has(t.target.chapter);
+      if (theme && !hot) g.globalAlpha = inTheme ? 0.95 : 0.32;
+      else g.globalAlpha = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
       g.fillStyle = hot ? '#fff8ea' : '#f0cfae';
       const { at } = rowsOf(t.rows, t.size);
       t.rows.forEach((row, n) => title(this.spaced(g, row), mx - t.each[n] / 2, top + at[n], t.size));
@@ -362,6 +394,15 @@ export class Names {
       g.fillStyle = '#cfc4b4';
       g.fillText(this.count, this.countAt[0] + dx, this.countAt[1] + dy);
     }
+    g.font = `500 ${TALLY}px ${TEXT}`;
+    g.fillStyle = '#d9cdba';
+    g.globalAlpha = this.tallyIn;
+    for (const t of this.tallies) {
+      if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
+      const [dx, dy] = this.carried(t.title);
+      g.fillText(t.text, t.x + dx, t.y + dy);
+    }
+    g.globalAlpha = 1;
     if (!held) this.edgeNumbers(g);
   }
 
@@ -885,11 +926,12 @@ export class Names {
 
   /** How many verses the chapter under the hand has, beside its name. */
   private countVerses(g: CanvasRenderingContext2D, taken: Taken): void {
-    const { hotChapter, model, W, H } = this.sky;
+    const { hotChapter, model, W, H, theme } = this.sky;
     this.count = null;
     const tag = this.tags.find((t) => 'chapter' in t.target && t.target.chapter === hotChapter);
     if (hotChapter === null || !tag) return;
-    const text = `${model.chapters[hotChapter].stars.length} verses`;
+    const all = model.chapters[hotChapter].stars.length;
+    const text = theme ? `${theme.chapters.get(hotChapter) ?? 0} of ${all}` : `${all} verses`;
     g.font = `500 13px ${TEXT}`;
     const w = this.width(g, text);
     const [mx, my] = [tag.x + tag.w / 2, tag.y + tag.h / 2];
@@ -902,6 +944,56 @@ export class Names {
     this.countAt = at;
     this.countWidth = w;
     this.count = text;
+  }
+
+  /**
+   * How much of each chapter is in the lit theme, beside every name with room for it. These come last, so nothing
+   * moves for them. At rest each picks a side, and keeps it while the sky moves.
+   */
+  private tallyVerses(g: CanvasRenderingContext2D, used: Rect[], taken: Taken, still: boolean): void {
+    const { cam, theme, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
+    this.tallies = [];
+    if (theme !== this.talliedFor) {
+      this.talliedFor = theme;
+      this.tallySides.clear();
+    }
+    if (!theme || (!still && !this.tallySides.size)) return;
+    const first = !this.tallySides.size;
+    g.font = `500 ${TALLY}px ${TEXT}`;
+    const h = digits(TALLY) + 4;
+    const free = (x: number, y: number, w: number) => {
+      if (x < 6 || x + w > W - 6 || y - h / 2 < 4 || y + h / 2 > H - 4 || taken(x - 3, y - h / 2, w + 6, h)) return false;
+      for (let i = 0; i < model.count; i++) {
+        if (Math.abs(cam.sx(xs[i]) - x - w / 2) < w / 2 + 4 && Math.abs(cam.sy(ys[i]) - y) < h / 2 + 2) return false;
+      }
+      return still || !this.shown.some((n) =>
+        Math.abs(cam.sx(xs[n.i]) + n.dx - x - w / 2) < (n.w + w) / 2 + 2 && Math.abs(cam.sy(ys[n.i]) + n.dy - y) < (digits(n.size) + h) / 2);
+    };
+    const mistaken = (own: Title, x: number, y: number, w: number) =>
+      [...this.titles, ...this.tallies.map((q) => ({ x: q.x, y: q.y - h / 2, w: q.w, h }))].some((q) =>
+        q !== own && x - APART < q.x + q.w && x + w + APART > q.x && y - h / 2 - APART < q.y + q.h && y + h / 2 + APART > q.y);
+    for (const t of this.titles) {
+      if (!('chapter' in t.target)) continue;
+      const c = t.target.chapter;
+      const n = theme.chapters.get(c);
+      // A chapter shown by its number alone is too far off for this. The one under the pointer has its own.
+      if (!n || c === hotChapter || t.rows[0] === String(c)) continue;
+      const text = `${n} of ${model.chapters[c].stars.length}`;
+      const w = this.width(g, text);
+      const [mx, my] = [t.x + t.w / 2, t.y + t.h / 2];
+      // Just outside the room the name keeps for itself: under it, right, left, above.
+      const sides = [
+        [mx - w / 2, t.y + t.h + h / 2 + 2], [t.x + t.w + 10, my], [t.x - w - 10, my], [mx - w / 2, t.y - h / 2 - 2],
+      ] as const;
+      const kept = this.tallySides.get(c);
+      const side = still ? sides.findIndex(([x, y]) => free(x, y, w) && !mistaken(t, x, y, w)) : (kept ?? -1);
+      if (still) this.tallySides.set(c, side);
+      if (side < 0 || !free(...sides[side], w)) continue;
+      const [x, y] = sides[side];
+      used.push([x - 3, y - h / 2, w + 6, h]);
+      this.tallies.push({ title: t, text, x, y, w });
+    }
+    if (first && this.tallies.length) this.tallyIn = 0;
   }
 
   /** Likely verses past the edge of the window, while a line is in the hand. */
