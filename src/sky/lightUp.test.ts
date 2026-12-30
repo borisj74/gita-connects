@@ -177,27 +177,71 @@ describe('lighting up', () => {
     }
   });
 
-  it('lights all at once, and sooner, while a row is pointed at', () => {
-    engine.peekLens(word('karma'));
+  const theme: Lens = { of: 'theme', id: 'duty-and-action' };
+
+  it.each([['a word', word('karma')], ['a theme', theme]])('only previews %s while its row is pointed at, and a click brings it to full in order', (_, lens) => {
+    engine.peekLens(lens);
     wait(128);
-    const now = lit('karma').map((i) => engine.warm[i]);
-    expect(now[0]).toBeGreaterThan(0.2);
+    const { stars, lines: between } = engine.lit!;
+    const verses = [...stars.keys()].filter((i) => stars[i]);
+    const now = verses.map((i) => engine.warm[i]);
+    expect(now[0]).toBeGreaterThan(0.1);
     expect(new Set(now).size).toBe(1);
     wait(160);
-    expect(lit('karma').every((i) => engine.warm[i] === 1)).toBe(true);
-    expect(lines('karma').every((n) => shown(n) === 1)).toBe(true);
-    // A click on the row keeps what is there.
+    const preview = () => {
+      engine.warm.forEach((w, i) => expect(w).toBeCloseTo(stars[i] ? 0.6 : 0, 5));
+      engine.model.links.forEach((_, n) => expect(shown(n)).toBe(0));
+      expect(engine.alpha[engine.lit!.stars.indexOf(0)]).toBeCloseTo(0.2, 5);
+    };
+    preview();
+    wait(1000);
+    preview();
     const before = bright();
+    engine.setLens(lens);
+    wait(16);
+    expect(jump(before)).toBeLessThan(0.05);
+    const began = new Map<number, number>();
+    watch(720, (t) => {
+      for (const i of verses) {
+        expect(engine.warm[i]).toBeGreaterThan(0.599);
+        if (engine.warm[i] > 0.601 && !began.has(i)) began.set(i, t);
+      }
+    });
+    const starts = verses.map((i) => began.get(i)!);
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    expect(new Set(starts).size).toBeGreaterThan(8);
+    engine.warm.forEach((w, i) => expect(w).toBe(stars[i]));
+    engine.model.links.forEach((_, n) => expect(shown(n)).toBe(between[n]));
+  });
+
+  it('fades a preview out softly when the pointer moves away', () => {
+    engine.peekLens(word('karma'));
+    wait(400);
+    engine.peekLens(null);
+    const one = lit('karma')[0];
+    wait(128);
+    expect(engine.warm[one]).toBeGreaterThan(0.1);
+    expect(engine.warm[one]).toBeLessThan(0.5);
+    wait(160);
+    expect(Math.max(...engine.warm)).toBe(0);
+  });
+
+  it('goes back to the chosen word after a preview of another, and keeps it full under the pointer', () => {
     engine.setLens(word('karma'));
+    wait(800);
+    engine.peekLens(word('buddhi'));
+    wait(400);
+    expect(lines('karma').every((n) => shown(n) === 0)).toBe(true);
+    engine.peekLens(word('karma'));
+    wait(300);
+    const full = () => {
+      engine.warm.forEach((w, i) => expect(w).toBe(wordOf('karma').stars[i]));
+      expect(lines('karma').every((n) => shown(n) === 1)).toBe(true);
+    };
+    full();
     engine.peekLens(null);
     wait(16);
-    expect(jump(before)).toBe(0);
-    // So does pointing at another row and going back.
-    engine.peekLens(word('buddhi'));
-    wait(300);
-    engine.peekLens(null);
-    wait(288);
-    expect(lit('karma').every((i) => engine.warm[i] === 1)).toBe(true);
+    full();
   });
 
   it('fades everything back when the word is cleared', () => {
@@ -227,6 +271,13 @@ describe('lighting up', () => {
       wait(17);
       same(id);
     }
+    engine.peekLens(word('karma'));
+    wait(17);
+    engine.warm.forEach((w, i) => expect(w).toBeCloseTo(wordOf('karma').stars[i] * 0.6, 5));
+    engine.setLens(word('karma'));
+    engine.peekLens(null);
+    wait(17);
+    same('karma');
   });
 
   it('has no word with more verses than karma', () => {

@@ -10,7 +10,7 @@ import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.j
 import { Names, type Held } from './names.js';
 import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
-import { LightUp } from './lightUp.js';
+import { LightUp, PREVIEW } from './lightUp.js';
 import { approach, ease, gather, mix, springAll } from './physics.js';
 import type { SkyStore } from './store.js';
 import { themeOf, type SkyLit, type SkyTheme } from './themes.js';
@@ -299,6 +299,7 @@ export class SkyEngine {
   private peek: Lens | null = null;
   /** What the stars and lines were last eased toward. */
   private easedFor: SkyLit | null = null;
+  private easedTo = 1;
   /** The choice that has lit up in order. Coming back to it, all its verses light up together. */
   private greeted: Lens | null = null;
   /** The star the keyboard is on. */
@@ -552,6 +553,11 @@ export class SkyEngine {
   /** The verses of the theme or word that is lit now. */
   get lit(): SkyLit | null {
     return litOf(this.litLens);
+  }
+
+  /** How much warm light those verses get: only some while a row is pointed at and nothing is chosen yet. */
+  private get litTo(): number {
+    return this.peek && !sameLens(this.peek, this.ui.lens) ? PREVIEW : 1;
   }
 
   get theme(): SkyTheme | null {
@@ -2078,11 +2084,13 @@ export class SkyEngine {
     if (still) this.under = null;
     if (travelled || shifting || still !== this.wasStill) changed = true;
     this.wasStill = still;
-    const { lit } = this;
+    const { lit, litTo } = this;
+    const other = lit !== this.easedFor || (lit !== null && litTo !== this.easedTo);
     // With reduced motion a theme or word is there at once, and gone at once.
-    const pace = calm && lit !== this.easedFor ? Infinity : frames;
-    if (lit !== this.easedFor) this.light(lit, now);
+    const pace = calm && other ? Infinity : frames;
+    if (other) this.light(lit, litTo, now);
     this.easedFor = lit;
+    this.easedTo = litTo;
     if (!this.peek && !this.pulling) this.greeted = this.ui.lens;
     if (calm) this.lighting = null;
     const more = this.lighting?.at(now);
@@ -2116,10 +2124,10 @@ export class SkyEngine {
   };
 
   /** Begin to light other verses, from how bright each one is now. */
-  private light(lit: SkyLit | null, now: number): void {
+  private light(lit: SkyLit | null, full: number, now: number): void {
     if (this.calm) return;
     const kind = !lit ? 'away' : this.peek || sameLens(this.ui.lens, this.greeted) ? 'together' : 'order';
-    this.lighting = new LightUp(now, kind, lit, this.model.links, this);
+    this.lighting = new LightUp(now, kind, lit, full, this.model.links, this);
     this.names.hold();
     this.painter?.hold();
   }
@@ -2303,7 +2311,7 @@ export class SkyEngine {
     const centre = this.centre;
     const source = choice ? null : (this.pulled ?? ui.linkFrom);
     const partners = source !== null ? this.likely(source) : null;
-    const { kind, lit } = this;
+    const { kind, lit, litTo } = this;
     let tied: Set<number> | null = null;
     if (kind !== null) {
       tied = new Set();
@@ -2356,7 +2364,7 @@ export class SkyEngine {
       }
       if (i === caught) b = 1.3;
       if (!lighting) {
-        const w = lit?.stars[i] ? 1 : 0;
+        const w = lit?.stars[i] ? litTo : 0;
         if (Math.abs(w - warm[i]) > 0.02) busy = true;
         warm[i] += (w - warm[i]) * rate;
       }
@@ -2407,7 +2415,7 @@ export class SkyEngine {
   private easeLinks(pace: number): boolean {
     const { model, focus, linkAlpha, linkColor, linkWarm, linkPart, pulling, selected, lighting } = this;
     const { z } = this.cam.view;
-    const { kind, lit } = this;
+    const { kind, lit, litTo } = this;
     const centre = this.centre;
     const chapter = this.hotChapter;
     const hot = this.hotLink;
@@ -2421,7 +2429,7 @@ export class SkyEngine {
       const inside = model.chapterOf[k.i] === model.chapterOf[k.j];
       let a = k.figure ? 0.78 : inside ? clamp(z * 0.2, 0.05, 0.16) : clamp(z * 0.06, 0.018, 0.045);
       let c = 0;
-      let w = lit?.lines[n] ? 1 : 0;
+      let w = lit?.lines[n] && litTo === 1 ? 1 : 0;
       const touches = centre !== null && (k.i === centre || k.j === centre);
       if (focus) a = focus.at.has(k.i) && focus.at.has(k.j) ? 0.35 : 0;
       else if (lit) {

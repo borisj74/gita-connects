@@ -14,8 +14,10 @@ const SPREAD = 200;
 const STEP = 40;
 const FADE = 250;
 const DRAW = 200;
+/** How much of its warm light a verse gets while a row is only pointed at. The lines wait for the choice. */
+export const PREVIEW = 0.6;
 
-/** `order`: a choice, verse by verse. `together`: pointing at a row, or back to what was lit. `away`: all as it was. */
+/** `order`: a choice, verse by verse. `together`: a preview, or back to what was lit. `away`: all as it was. */
 export type LightKind = 'order' | 'together' | 'away';
 
 /** Slow at both ends. It never goes past the end, so nothing flashes. */
@@ -48,16 +50,19 @@ export class LightUp {
   private readonly began: number;
   private readonly kind: LightKind;
   private readonly lit: SkyLit | null;
+  /** How much warm light its verses end with. */
+  private readonly full: number;
   private readonly from: Brightness;
   /** Where each star and line was first headed. One that is sent elsewhere meanwhile leaves the animation. */
   private readonly starTo: Float32Array;
   private readonly lineTo: Float32Array;
   private t = 0;
 
-  constructor(now: number, kind: LightKind, lit: SkyLit | null, links: readonly { i: number; j: number }[], sky: Brightness) {
+  constructor(now: number, kind: LightKind, lit: SkyLit | null, full: number, links: readonly { i: number; j: number }[], sky: Brightness) {
     this.began = now;
     this.kind = kind;
     this.lit = lit;
+    this.full = full;
     const n = sky.alpha.length;
     this.starts = new Float32Array(n);
     this.lineStarts = new Float32Array(links.length);
@@ -108,9 +113,9 @@ export class LightUp {
 
   /** Move a star toward this brightness. Returns false if it is no longer part of the animation. */
   star(i: number, a: number, b: number, sky: Brightness): boolean {
-    const { from, lit, kind, t } = this;
+    const { from, lit, full, kind, t } = this;
     const p = kind === 'order' && lit?.stars[i] ? gentle((t - this.starts[i]) / FADE) : this.rest;
-    sky.warm[i] = mix(from.warm[i], lit?.stars[i] ? 1 : 0, p);
+    sky.warm[i] = mix(from.warm[i], lit?.stars[i] ? full : 0, p);
     if (!this.stays(this.starTo, i, a, b)) return false;
     sky.alpha[i] = mix(from.alpha[i], a, p);
     sky.glow[i] = mix(from.glow[i], b, p);
