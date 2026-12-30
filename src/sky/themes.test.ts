@@ -82,10 +82,11 @@ describe('a theme on the sky', () => {
     const { stars, lines } = engine.theme!;
     stars.forEach((has, i) => {
       expect(engine.alpha[i]).toBeCloseTo(has ? 1 : 0.2, 1);
-      expect(engine.glow[i]).toBeCloseTo(has ? 0.6 : 0, 1);
+      expect(engine.warm[i]).toBeCloseTo(has ? 1 : 0, 1);
     });
     engine.model.links.forEach((k, n) => {
-      expect(engine.linkAlpha[n]).toBeCloseTo(lines[n] ? 0.5 : k.figure ? 0.14 : 0, 1);
+      expect(engine.linkAlpha[n]).toBeCloseTo(k.figure ? 0.14 : 0, 1);
+      expect(engine.linkWarm[n] * engine.linkPart[n]).toBeCloseTo(lines[n], 1);
       if (k.figure) expect(engine.linkAlpha[n]).toBeGreaterThan(0.1);
       // Not in the color of a kind.
       expect(engine.linkColor[n]).toBeCloseTo(0, 1);

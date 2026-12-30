@@ -30,3 +30,9 @@ Non-obvious caveats:
   as part of setup.
 - The `.claude/hooks/session-start.sh` hook only runs `npm install` under
   Claude Code web (`CLAUDE_CODE_REMOTE=true`); it is not used by Cursor Cloud.
+- **Test browsers must never touch the macOS keychain.** Always start Chrome for
+  Testing, Chromium or a headless shell with `--use-mock-keychain` and a
+  temporary profile, `--user-data-dir="$(mktemp -d)"`. Without them macOS asks
+  the user for their keychain password. This also holds for browsers started by
+  a script or a tool such as Playwright. Close the browser and delete its
+  profile when the test is done.

@@ -7,13 +7,15 @@ import VerseDetail from '../components/VerseDetail.js';
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
 import { ChoiceCard, KindRing } from './ChoiceCard.js';
-import { COMPACT, SkyEngine } from './engine.js';
+import { COMPACT, litOf, SkyEngine } from './engine.js';
 import './fonts.js';
 import { Explore } from './Explore.js';
 import { KeptField, LinePanel, MyConstellations, NameField } from './panels.js';
 import { Pair, SidePanel, TypeDot, VerseLines } from './parts.js';
+import { repeatsOf } from './repeats.js';
 import { SkySearch, type SkySearchRef } from './SkySearch.js';
 import { skyStore } from './store.js';
+import { markIn, wordOf } from './words.js';
 import { NAMEABLE, NOTE_MAX } from './work.js';
 import { Walkthrough } from './Walkthrough.js';
 import './sky.css';
@@ -188,12 +190,14 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
   const madeLine = made ? engine.own.find((k) => k.line.id === made) : undefined;
   const madeGroup = madeLine && state.groups.find((g) => g.lines.some((l) => l.id === made));
   const opened = open ? state.groups.find((g) => g.key === open) : undefined;
+  /** The word that is on, if the open verse has it. */
+  const word = ui.lens?.of === 'word' && panel?.kind === 'verse' ? wordOf(ui.lens.id) : null;
   const linkFrom = ui.linkFrom === null ? null : verses[ui.linkFrom].id;
 
   return (
     <div
       ref={root}
-      className={`sky ${panel ? 'has-panel' : ''} ${choice ? 'is-choosing' : ''} ${beside ? 'is-beside' : ''} ${ui.lens?.of === 'theme' ? 'has-theme' : ''}`}
+      className={`sky ${panel ? 'has-panel' : ''} ${choice ? 'is-choosing' : ''} ${beside ? 'is-beside' : ''} ${litOf(ui.lens) ? 'has-theme' : ''}`}
       data-theme="dark"
     >
       <canvas
@@ -214,6 +218,10 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
           placeholder={linkFrom ? `Connect ${linkFrom} to a verse` : compact ? 'Find a verse' : 'Verse, theme or Sanskrit'}
           except={linkFrom}
           onPick={engine.take}
+          onFollow={(id) => {
+            engine.setLens({ of: 'word', id });
+            backToSky();
+          }}
           onLeave={backToSky}
         />
         <div className="sky-tools" data-cover>
@@ -388,6 +396,10 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
               if (cluster) engine.setLens({ of: 'theme', id: cluster });
               backToSky();
             },
+            word: word?.stars[panel.star]
+              ? (text, ours) => markIn(word, verses[panel.star].id, text, ours).map(([part, on], n) => (on ? <mark key={n}>{part}</mark> : part))
+              : undefined,
+            repeats: repeatsOf(verses[panel.star].id),
             lines: <VerseLines engine={engine} star={panel.star} own={engine.ownAt(panel.star)} />,
           }}
         />

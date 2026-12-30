@@ -1,6 +1,6 @@
 import type { SkyEngine } from './engine.js';
 import { clamp } from './hit.js';
-import { along, curveOf, figureEdge, Gaps, lineEdge, type Curve } from './lines.js';
+import { along, curveOf, figureEdge, Gaps, lineEdge, partOf, type Curve } from './lines.js';
 import { ease, mix } from './physics.js';
 
 /**
@@ -12,6 +12,9 @@ const PALE = '255,248,234';
 const CIRCLE = '116,164,186';
 /** Lines between two verses of the lit theme. One quiet color, because a line's color says its kind. */
 const THEME_LINE = '244,214,156';
+const THEME_LINE_ALPHA = 0.5;
+/** How much a lit star glows, as bright as a line's color makes one glow. */
+const LIT_GLOW = 0.6;
 
 const canvas = (w: number, h: number) => {
   const c = document.createElement('canvas');
@@ -110,6 +113,9 @@ export class Painter {
   gaps = new Gaps([], 0, 0);
   private readonly light = starlight(STARLIGHT);
   private readonly warm = starlight(WARM_LIGHT);
+  /** How bright each of the reader's lines was last drawn, and when other verses began to light up. */
+  private readonly ownNow = new Map<string, number>();
+  private ownFrom: ReadonlyMap<string, number> = new Map();
   private readonly haze = milkyWay();
 
   private readonly sky: SkyEngine;
@@ -220,14 +226,18 @@ export class Painter {
    */
   appLines(pick?: Pick): void {
     const { g } = this;
-    const { cam, model, W, H, linkAlpha, linkColor, x, y, theme } = this.sky;
+    const { cam, model, W, H, linkAlpha, linkColor, linkWarm, linkPart, x, y } = this.sky;
     const { z } = cam.view;
     const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
     const hot = this.sky.hotLink;
     const alike = new Map<string, { style: string; width: number; curves: Curve[]; heads: Curve[] }>();
     for (let n = 0; n < model.links.length; n++) {
-      const a = linkAlpha[n];
-      if (a < 0.012) continue;
+      const part = linkPart[n];
+      const warm = linkWarm[n] * THEME_LINE_ALPHA;
+      // The warm line takes the place of the one under it.
+      const a = linkAlpha[n] * (1 - linkWarm[n] * part);
+      const isWarm = warm * part >= 0.012;
+      if (a < 0.012 && !isWarm) continue;
       const k = model.links[n];
       if (pick && !pick(k.i, k.j)) continue;
       const x1 = cam.sx(x[k.i]);
@@ -239,19 +249,31 @@ export class Painter {
       }
       const colored = linkColor[n] > 0.5;
       const type = this.sky.typeOf(k.type);
-      const rgb = colored ? type.rgb : theme?.lines[n] ? THEME_LINE : k.figure ? '236,200,168' : '206,196,180';
-      const alpha = a < 0.06 ? Math.round(a * 200) / 200 : Math.round(a * 50) / 50;
       const w = width * (colored ? 1.25 : k.figure ? 1.2 : 1) * (n === hot ? 1.7 : 1);
-      const key = `${rgb}|${alpha}|${w}`;
-      let same = alike.get(key);
-      if (!same) {
-        same = { style: `rgba(${rgb},${alpha})`, width: w, curves: [], heads: [] };
-        alike.set(key, same);
+      const edge = k.figure ? figureEdge(z) : lineEdge(z);
+      const like = (rgb: string, strength: number) => {
+        const alpha = strength < 0.06 ? Math.round(strength * 200) / 200 : Math.round(strength * 50) / 50;
+        const key = `${rgb}|${alpha}|${w}`;
+        let same = alike.get(key);
+        if (!same) {
+          same = { style: `rgba(${rgb},${alpha})`, width: w, curves: [], heads: [] };
+          alike.set(key, same);
+        }
+        return same;
+      };
+      if (a >= 0.012) {
+        const same = like(colored ? type.rgb : k.figure ? '236,200,168' : '206,196,180', a);
+        const q = curveOf(this.sky, k.i, k.j, k.lane, edge);
+        if (k.figure || a > FAINT) same.curves.push(...this.gaps.pieces(q));
+        else same.curves.push(q);
+        if (colored && type.directional && Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) same.heads.push(q);
       }
-      const q = curveOf(this.sky, k.i, k.j, k.lane, k.figure ? figureEdge(z) : lineEdge(z));
-      if (k.figure || a > FAINT) same.curves.push(...this.gaps.pieces(q));
-      else same.curves.push(q);
-      if (colored && type.directional && Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) same.heads.push(q);
+      if (isWarm) {
+        // It draws itself from the earlier verse to the later one, whichever way round the line is kept.
+        const q = curveOf(this.sky, k.i, k.j, k.lane, edge);
+        const drawn = part >= 1 ? q : k.i < k.j ? partOf(q, 0, part) : partOf(q, 1 - part, 1);
+        like(THEME_LINE, warm).curves.push(...this.gaps.pieces(drawn));
+      }
     }
     g.lineCap = 'round';
     alike.forEach(({ style, width: w, curves, heads }) => {
@@ -260,7 +282,7 @@ export class Painter {
       g.beginPath();
       for (const q of curves) {
         g.moveTo(q[0], q[1]);
-        g.quadraticCurveTo(q[2], q[3], q[4], q[5]);
+        g.quadraticCurveTo(q[2], q[3], q[6], q[7]);
       }
       g.stroke();
       g.fillStyle = style;
@@ -268,10 +290,15 @@ export class Painter {
     });
   }
 
+  /** Keep how bright the reader's lines are now, to go on from when other verses light up. */
+  hold(): void {
+    this.ownFrom = new Map(this.ownNow);
+  }
+
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
   ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
-    const { cam, own, born, calm, focus, selected, kind, theme, pulling } = this.sky;
+    const { cam, own, born, calm, focus, selected, kind, lit, pulling, lighting } = this.sky;
     const { z } = cam.view;
     const hot = this.sky.hotOwn;
     let busy = false;
@@ -280,12 +307,14 @@ export class Painter {
       if (pick && !pick(k.i, k.j)) continue;
       const id = k.line.id;
       let a = 1;
-      if (theme) a = theme.stars[k.i] && theme.stars[k.j] ? 1 : 0.35;
+      if (lit) a = lit.stars[k.i] && lit.stars[k.j] ? 1 : 0.35;
       else if (kind !== null && kind !== 'own' && k.type.id !== kind) a = 0.12;
       else if (selected !== null && k.i !== selected && k.j !== selected) a = 0.35;
       else if (pulling) a = 0.4;
       if (focus && !(focus.at.has(k.i) && focus.at.has(k.j))) a = 0;
       if (hot === id) a = 1;
+      if (lighting) a = mix(this.ownFrom.get(id) ?? a, a, lighting.rest);
+      this.ownNow.set(id, a);
       let part = 1;
       const since = born.get(id);
       if (since !== undefined) {
@@ -382,37 +411,18 @@ export class Painter {
 
   stars(pick?: (i: number) => boolean): void {
     const { g } = this;
-    const { cam, model, x, y, W, H, alpha, glow, flare, focus, theme } = this.sky;
+    const { cam, model, x, y, W, H, glow, flare, warm } = this.sky;
     const zk = clamp(cam.view.z ** 0.42, 0.55, 1.7);
     for (let i = 0; i < model.count; i++) {
       if (pick && !pick(i)) continue;
       const X = cam.sx(x[i]);
       const Y = cam.sy(y[i]);
       if (X < -60 || Y < -60 || X > W + 60 || Y > H + 60) continue;
-      const m = model.weight[i];
-      const p = model.phase[i];
-      // However far out, the faintest star stays big enough to see.
-      const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow[i] * 0.22);
-      const a = alpha[i];
-      if (a > 0.12) {
-        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a, theme?.stars[i] ? this.warm : this.light);
-      }
-      // Sized like a star map: gold dots, then four points, then eight for the verses with the most links.
-      const o = clamp(a, 0, 1);
-      const bright = glow[i] > 0.8 && !focus;
-      if (m > 0.62) {
-        g.fillStyle = `rgba(${PALE},${o})`;
-        this.spark(X, Y, r * (1.9 + m * 0.9 + flare[i] * 2), 0.34, 0);
-        this.spark(X, Y, r * (1.5 + m * 0.5), 0.42, Math.PI / 4);
-      } else if (m > 0.38 || bright) {
-        g.fillStyle = `rgba(${PALE},${o})`;
-        this.spark(X, Y, r * (2 + m + flare[i] * 2), 0.32, 0);
-      } else {
-        g.fillStyle = `rgba(${Math.round(mix(238, 250, p))},${Math.round(mix(206, 226, p))},${Math.round(mix(140, 184, p))},${o})`;
-        g.beginPath();
-        g.arc(X, Y, r, 0, 7);
-        g.fill();
-      }
+      // One look fades over the other, so a star that lights up doesn't grow.
+      const w = warm[i] > 0.995 ? 1 : warm[i];
+      let r = 0;
+      if (w < 1) r = this.star(i, X, Y, zk, glow[i], this.light, 1 - w, 1);
+      if (w > 0.005) r = this.star(i, X, Y, zk, Math.max(LIT_GLOW, glow[i]), this.warm, w, w);
       const ring = this.sky.ringOn(i);
       if (ring) {
         g.strokeStyle = `rgba(255,246,228,${ring})`;
@@ -422,6 +432,37 @@ export class Painter {
         g.stroke();
       }
     }
+  }
+
+  /** One star with its light, at these shares of their full strength. Returns its size. */
+  private star(i: number, X: number, Y: number, zk: number, glow: number, light: HTMLCanvasElement, shine: number, share: number): number {
+    const { g } = this;
+    const { model, alpha, flare, focus } = this.sky;
+    const m = model.weight[i];
+    const p = model.phase[i];
+    // However far out, the faintest star stays big enough to see.
+    const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow * 0.22);
+    const a = alpha[i];
+    if (a > 0.12) {
+      this.glow(X, Y, r * (3.4 + m * 5) + glow * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow * 0.5 + flare[i]) * a * shine, light);
+    }
+    // Sized like a star map: gold dots, then four points, then eight for the verses with the most links.
+    const o = clamp(a, 0, 1) * share;
+    const bright = glow > 0.8 && !focus;
+    if (m > 0.62) {
+      g.fillStyle = `rgba(${PALE},${o})`;
+      this.spark(X, Y, r * (1.9 + m * 0.9 + flare[i] * 2), 0.34, 0);
+      this.spark(X, Y, r * (1.5 + m * 0.5), 0.42, Math.PI / 4);
+    } else if (m > 0.38 || bright) {
+      g.fillStyle = `rgba(${PALE},${o})`;
+      this.spark(X, Y, r * (2 + m + flare[i] * 2), 0.32, 0);
+    } else {
+      g.fillStyle = `rgba(${Math.round(mix(238, 250, p))},${Math.round(mix(206, 226, p))},${Math.round(mix(140, 184, p))},${o})`;
+      g.beginPath();
+      g.arc(X, Y, r, 0, 7);
+      g.fill();
+    }
+    return r;
   }
 
   /* ---------- marks ---------- */

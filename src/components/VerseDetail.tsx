@@ -34,7 +34,15 @@ interface VerseDetailProps {
    * there, the theme's name lights that theme, and these lists of lines stand
    * in for the canvas's own.
    */
-  sky?: { onConnect: () => void; onTheme: () => void; lines: ReactNode };
+  sky?: {
+    onConnect: () => void;
+    onTheme: () => void;
+    lines: ReactNode;
+    /** While a word is followed: marks it in the transliteration. `ours` is the app's own text, spelled its own way. */
+    word?: (text: string, ours: boolean) => ReactNode;
+    /** Verses that repeat five or more words of this one. */
+    repeats: string[];
+  };
 }
 
 type SectionKey = 'sanskrit' | 'transliteration' | 'translation' | 'commentary';
@@ -128,6 +136,8 @@ export default function VerseDetail({
   // on 2.47 it stays open on 2.48, so the pager doesn't make you re-open it.
   const [openSections, setOpenSections] = useState(loadOpenSections);
   const [pickingTarget, setPickingTarget] = useState(false);
+  /** While a word is followed, the transliteration is open to show it. What the reader chose for it stays as it was. */
+  const [wordOpen, setWordOpen] = useState(true);
   const toggleSection = useCallback((id: SectionKey) => {
     setOpenSections((prev) => {
       const next = { ...prev, [id]: !prev[id] };
@@ -315,9 +325,9 @@ export default function VerseDetail({
         <div className="vd-sanskrit" lang="sa">{sanskrit}</div>
       </Disclosure>
 
-      <Disclosure id="transliteration" label="Transliteration" open={openSections.transliteration} onToggle={toggleSection}
+      <Disclosure id="transliteration" label="Transliteration" open={sky?.word ? wordOpen : openSections.transliteration} onToggle={sky?.word ? () => setWordOpen(!wordOpen) : toggleSection}
         preview={<em>{truncate(transliteration)}</em>}>
-        <div className="vd-transliteration">{transliteration}</div>
+        <div className="vd-transliteration">{sky?.word ? sky.word(transliteration, !live?.transliteration) : transliteration}</div>
         {wordMeanings && (
           <>
             <div className="vd-sublabel">Word by word</div>
@@ -325,6 +335,14 @@ export default function VerseDetail({
           </>
         )}
       </Disclosure>
+
+      {sky && sky.repeats.length > 0 && (
+        <section className="vd-section vd-repeats">
+          {sky.repeats.map((id) => (
+            <button key={id} type="button" onClick={() => onNavigate?.(id)}>Same words as {id}</button>
+          ))}
+        </section>
+      )}
 
       <Disclosure id="translation" label="Translation" open={openSections.translation} onToggle={toggleSection}
         preview={live ? truncate(live.translation, 32) : undefined}>

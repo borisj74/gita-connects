@@ -4,6 +4,7 @@ import { clamp } from './hit.js';
 import { crosses, curveOf, figureEdge, Gaps, lineEdge, type Box, type Curve } from './lines.js';
 import { digits, leaveLines, placeNumbers, SHORT_LINE, SPOTS, spotAt } from './numbers.js';
 import { DOT, DOT_GAP, fold, LEAST_NAME, nameSize, NUMBER_SIZE, rowsOf, splitDots } from './labels.js';
+import { mix } from './physics.js';
 
 /** A name on the sky, for finding what is under a press. */
 export interface NameTag {
@@ -128,6 +129,12 @@ export class Names {
   private talliedFor: unknown = null;
   /** How far the tallies have come in, from 0 to 1. */
   private tallyIn = 1;
+  /** The tallies of what was lit before, on their way out, and how much of them is left. */
+  private gone: Tally[] = [];
+  private goneBy = 0;
+  /** How bright each chapter's name was last drawn, and when other verses began to light up. */
+  private readonly titleNow = new Map<number, number>();
+  private titleFrom: ReadonlyMap<number, number> = new Map();
   /** The numbers as last worked out at rest, and at what zoom. While the sky moves they stay by their stars. */
   private settled: StarNumber[] = [];
   private settledThemes: Theme[] = [];
@@ -176,9 +183,9 @@ export class Names {
 
   /** Everything a layout depends on once the sky is at rest. */
   private reasons(): readonly unknown[] {
-    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, theme } = this.sky;
+    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, lit } = this.sky;
     const { x, y, z, cx, cy } = cam.view;
-    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, theme];
+    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, lit];
   }
 
   /**
@@ -207,12 +214,18 @@ export class Names {
     if (this.late) sky.wake();
   }
 
-  /** New numbers fade in. Returns whether any still is. */
+  /** Keep how bright the names are now, to go on from when other verses light up. */
+  hold(): void {
+    this.titleFrom = new Map(this.titleNow);
+  }
+
+  /** New numbers fade in, and old tallies out. Returns whether any still is. */
   step(frames: number, instant: boolean): boolean {
-    if (this.comeIn >= 1 && this.tallyIn >= 1) return false;
+    if (this.comeIn >= 1 && this.tallyIn >= 1 && !this.goneBy) return false;
     const by = instant ? 1 : frames / 11;
     this.comeIn = Math.min(1, this.comeIn + by);
     this.tallyIn = Math.min(1, this.tallyIn + by);
+    this.goneBy = instant ? 0 : Math.max(0, this.goneBy - frames / 15);
     return true;
   }
 
@@ -268,6 +281,11 @@ export class Names {
     return clamp((this.sky.cam.view.z / this.settledZoom - 0.55) / 0.3, 0, 1);
   }
 
+  /** The tallies to draw, and how much of them shows. */
+  private get counts(): (readonly [Tally[], number])[] {
+    return this.goneBy ? [[this.tallies, this.tallyIn], [this.gone, this.goneBy]] : [[this.tallies, this.tallyIn]];
+  }
+
   /** The words, for lines to stop at. A gap opens and closes with its word. */
   gaps(held: Held | null = null, which: 'held' | 'rest' = 'rest'): Gaps {
     const { sky, room } = this;
@@ -289,10 +307,12 @@ export class Names {
       if (this.count === null || !('chapter' in t.target) || t.target.chapter !== hotChapter) continue;
       boxes.push([this.countAt[0] + dx + this.countWidth / 2, this.countAt[1] + dy, this.countWidth / 2 + AIR, 7 + AIR]);
     }
-    for (const t of this.tallies) {
-      if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
-      const [dx, dy] = this.carried(t.title);
-      boxes.push([t.x + dx + t.w / 2, t.y + dy, (t.w / 2 + AIR) * this.tallyIn, (digits(TALLY) / 2 + AIR) * this.tallyIn]);
+    for (const [tallies, s] of this.counts) {
+      for (const t of tallies) {
+        if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
+        const [dx, dy] = this.carried(t.title);
+        boxes.push([t.x + dx + t.w / 2, t.y + dy, (t.w / 2 + AIR) * s, (digits(TALLY) / 2 + AIR) * s]);
+      }
     }
     return new Gaps(boxes, W, H);
   }
@@ -300,7 +320,7 @@ export class Names {
   /** Draw the words where they were laid out, or have been carried since. `which` leaves out the held ones, or all others. */
   paint(g: CanvasRenderingContext2D, held: Held | null = null, which: 'held' | 'rest' = 'rest'): void {
     const sky = this.sky;
-    const { cam, x, y, alpha, model, hotChapter, theme } = sky;
+    const { cam, x, y, alpha, model, hotChapter, lit, lighting } = sky;
     const wanted = (inHand: boolean) => !held || inHand === (which === 'held');
     const tracks = 'letterSpacing' in g;
     g.textBaseline = 'middle';
@@ -337,9 +357,15 @@ export class Names {
         continue;
       }
       // With a theme on, the names of the chapters it runs through stand out.
-      const inTheme = 'chapter' in t.target && theme?.chapters.has(t.target.chapter);
-      if (theme && !hot) g.globalAlpha = inTheme ? 0.95 : 0.32;
-      else g.globalAlpha = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
+      const inTheme = 'chapter' in t.target && lit?.chapters.has(t.target.chapter);
+      let a = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
+      if (lit && !hot) a = inTheme ? 0.95 : 0.32;
+      if ('chapter' in t.target) {
+        const c = t.target.chapter;
+        if (lighting) a = mix(this.titleFrom.get(c) ?? a, a, lighting.rest);
+        this.titleNow.set(c, a);
+      }
+      g.globalAlpha = a;
       g.fillStyle = hot ? '#fff8ea' : '#f0cfae';
       const { at } = rowsOf(t.rows, t.size);
       t.rows.forEach((row, n) => title(this.spaced(g, row), mx - t.each[n] / 2, top + at[n], t.size));
@@ -396,11 +422,13 @@ export class Names {
     }
     g.font = `500 ${TALLY}px ${TEXT}`;
     g.fillStyle = '#d9cdba';
-    g.globalAlpha = this.tallyIn;
-    for (const t of this.tallies) {
-      if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
-      const [dx, dy] = this.carried(t.title);
-      g.fillText(t.text, t.x + dx, t.y + dy);
+    for (const [tallies, shown] of this.counts) {
+      g.globalAlpha = shown;
+      for (const t of tallies) {
+        if (!wanted(!!held && this.isHeld(t.title.target, held))) continue;
+        const [dx, dy] = this.carried(t.title);
+        g.fillText(t.text, t.x + dx, t.y + dy);
+      }
     }
     g.globalAlpha = 1;
     if (!held) this.edgeNumbers(g);
@@ -926,12 +954,12 @@ export class Names {
 
   /** How many verses the chapter under the hand has, beside its name. */
   private countVerses(g: CanvasRenderingContext2D, taken: Taken): void {
-    const { hotChapter, model, W, H, theme } = this.sky;
+    const { hotChapter, model, W, H, lit } = this.sky;
     this.count = null;
     const tag = this.tags.find((t) => 'chapter' in t.target && t.target.chapter === hotChapter);
     if (hotChapter === null || !tag) return;
     const all = model.chapters[hotChapter].stars.length;
-    const text = theme ? `${theme.chapters.get(hotChapter) ?? 0} of ${all}` : `${all} verses`;
+    const text = lit ? `${lit.chapters.get(hotChapter) ?? 0} of ${all}` : `${all} verses`;
     g.font = `500 13px ${TEXT}`;
     const w = this.width(g, text);
     const [mx, my] = [tag.x + tag.w / 2, tag.y + tag.h / 2];
@@ -951,13 +979,17 @@ export class Names {
    * moves for them. At rest each picks a side, and keeps it while the sky moves.
    */
   private tallyVerses(g: CanvasRenderingContext2D, used: Rect[], taken: Taken, still: boolean): void {
-    const { cam, theme, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
+    const { cam, lit, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
+    const before = this.tallies;
     this.tallies = [];
-    if (theme !== this.talliedFor) {
-      this.talliedFor = theme;
+    if (lit !== this.talliedFor) {
+      // They fade when nothing else is lit. Otherwise the new ones are coming in where they were.
+      this.gone = lit ? [] : before;
+      this.goneBy = this.gone.length && !this.sky.calm ? this.tallyIn : 0;
+      this.talliedFor = lit;
       this.tallySides.clear();
     }
-    if (!theme || (!still && !this.tallySides.size)) return;
+    if (!lit || (!still && !this.tallySides.size)) return;
     const first = !this.tallySides.size;
     g.font = `500 ${TALLY}px ${TEXT}`;
     const h = digits(TALLY) + 4;
@@ -975,7 +1007,7 @@ export class Names {
     for (const t of this.titles) {
       if (!('chapter' in t.target)) continue;
       const c = t.target.chapter;
-      const n = theme.chapters.get(c);
+      const n = lit.chapters.get(c);
       // A chapter shown by its number alone is too far off for this. The one under the pointer has its own.
       if (!n || c === hotChapter || t.rows[0] === String(c)) continue;
       const text = `${n} of ${model.chapters[c].stars.length}`;
@@ -993,7 +1025,7 @@ export class Names {
       used.push([x - 3, y - h / 2, w + 6, h]);
       this.tallies.push({ title: t, text, x, y, w });
     }
-    if (first && this.tallies.length) this.tallyIn = 0;
+    if (first && this.tallies.length) this.tallyIn = this.sky.calm ? 1 : 0;
   }
 
   /** Likely verses past the edge of the window, while a line is in the hand. */
