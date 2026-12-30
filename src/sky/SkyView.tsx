@@ -8,8 +8,11 @@ import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
 import { ChoiceCard, KindRing } from './ChoiceCard.js';
 import { COMPACT, litOf, SkyEngine } from './engine.js';
+import { makeClouds } from './clouds.js';
 import './fonts.js';
 import { Explore } from './Explore.js';
+import { loadingText } from './loadingText.js';
+import { nextOpening, rememberOpening } from './opening.js';
 import { KeptField, LinePanel, MyConstellations, NameField } from './panels.js';
 import { Pair, SidePanel, TypeDot, VerseLines } from './parts.js';
 import { repeatsOf } from './repeats.js';
@@ -22,6 +25,41 @@ import './sky.css';
 
 const NO_VERSES = new Set<string>();
 const nothing = () => {};
+/** Any of these shows the whole sky at once, and then does what it always does. `gesturestart` is a pinch in Safari. */
+const CUTS_SHORT = ['pointerdown', 'touchstart', 'wheel', 'gesturestart', 'keydown'];
+
+/** Open the sky from behind clouds. Returns a function that clears what is left of it. */
+function openSky(engine: SkyEngine, root: HTMLElement, veil: HTMLElement): () => void {
+  if (engine.opensAtOnce) {
+    engine.greet();
+    return nothing;
+  }
+  const kind = nextOpening();
+  const clouds = kind === 'full' ? makeClouds(veil) : null;
+  root.dataset.opening = 'waits';
+  root.classList.toggle('was-loading', loadingText.shown);
+  const clear = () => {
+    delete root.dataset.opening;
+    root.classList.remove('was-loading');
+    clouds?.clear();
+    CUTS_SHORT.forEach((name) => window.removeEventListener(name, engine.endOpening, true));
+  };
+  CUTS_SHORT.forEach((name) => window.addEventListener(name, engine.endOpening, { capture: true, passive: true }));
+  engine.startOpening(kind, {
+    begin: () => {
+      rememberOpening();
+      loadingText.shown = false;
+      root.dataset.opening = kind;
+      clouds?.part();
+    },
+    end: (cutShort) => {
+      clear();
+      // Give what the reader began some time.
+      engine.greet(cutShort ? undefined : 600);
+    },
+  });
+  return clear;
+}
 
 /** What the page's own parts cover, so the sky can keep clear of them. */
 function layoutOf(root: HTMLElement) {
@@ -81,6 +119,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
 
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
   const say = useRef<HTMLParagraphElement>(null);
@@ -96,6 +135,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
     const unmount = engine.mount(canvas.current!, {
       tip: tip.current, ring: ring.current, say: say.current,
     });
+    const clear = openSky(engine, el, veil.current!);
     const measure = () => {
       engine.setLayout(layoutOf(el));
       engine.resize(el.clientWidth, el.clientHeight);
@@ -105,11 +145,11 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     sizes.current = observer;
-    engine.greet();
     canvas.current!.focus({ preventScroll: true });
     return () => {
       observer.disconnect();
       sizes.current = null;
+      clear();
       unmount();
     };
   }, [engine]);
@@ -207,6 +247,9 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
         role="application"
         aria-label="Night sky of the Bhagavad Gita. Arrow keys move between verses, Enter opens one, C connects, M moves, slash searches. Scroll, or hold Space and drag, to move the sky."
       />
+
+      <div ref={veil} className="sky-veil" aria-hidden="true" />
+      <p className="sky-opened" aria-hidden="true">{loadingText.words}</p>
 
       <header className="sky-top">
         <div className="sky-brand" data-cover>

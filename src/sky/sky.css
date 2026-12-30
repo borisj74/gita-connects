@@ -89,6 +89,75 @@
   border-radius: 50%;
 }
 
+/* ---------- the opening ---------- */
+.sky-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sky-veil canvas {
+  position: absolute;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.sky-opened {
+  display: none;
+}
+
+/* Exactly where .sky-opening had it in App.css. */
+.sky.was-loading .sky-opened {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  color: #d8cfc3;
+  font: 500 24px/1.2 var(--font-display);
+  pointer-events: none;
+}
+
+/* The outline waits, or it would frame the clouds. */
+.sky[data-opening] .sky-canvas:focus-visible {
+  outline: none;
+}
+
+/* opening.ts has the same times for the names and numbers. */
+.sky[data-opening] :is(.sky-top, .sky-bar, .sky-controls) {
+  opacity: 0;
+}
+
+.sky[data-opening='full'] :is(.sky-top, .sky-bar, .sky-controls) {
+  animation: sky-come 700ms 2300ms ease both;
+}
+
+.sky[data-opening='short'] :is(.sky-top, .sky-bar, .sky-controls) {
+  animation: sky-come 320ms 280ms ease both;
+}
+
+.sky[data-opening='full'] .sky-opened {
+  animation: sky-go 500ms ease-out both;
+}
+
+.sky[data-opening='short'] .sky-opened {
+  animation: sky-go 160ms ease-out both;
+}
+
+@keyframes sky-come {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sky-go {
+  to {
+    opacity: 0;
+  }
+}
+
 /* ---------- top ---------- */
 .sky-top {
   position: absolute;

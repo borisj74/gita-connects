@@ -136,7 +136,8 @@ export class Painter {
     s.addColorStop(0.55, '#0f1829');
     s.addColorStop(1, '#0a111d');
     g.fillStyle = s;
-    g.fillRect(0, 0, W, H);
+    // Past the window's edges too, for a sky that is still growing.
+    g.fillRect(-W, -H, W * 3, H * 3);
     // Far away, so it slides and grows only a little as the sky moves.
     const w = Math.max(W, H) * (1.3 + 0.12 * Math.log(1 + view.z * 2));
     const px = clamp((view.x - box.x) / box.w, -0.5, 0.5) * (w - W) * 0.9;
@@ -148,6 +149,13 @@ export class Painter {
       g.arc(x, y, r, 0, 7);
       g.fill();
     });
+    const { opening } = this.sky;
+    if (opening && opening.ground < 1) {
+      g.globalAlpha = 1 - opening.ground;
+      g.fillStyle = '#0f1829';
+      g.fillRect(-W, -H, W * 3, H * 3);
+      g.globalAlpha = 1;
+    }
     this.circles();
   }
 
@@ -176,17 +184,19 @@ export class Painter {
   /** The circles of a star map. They move with the sky and stop nothing: chapters lie across them. */
   private circles(): void {
     const { g } = this;
-    const { cam, focus } = this.sky;
+    const { cam, focus, opening } = this.sky;
     const { z } = cam.view;
     const X = cam.sx(0);
     const Y = cam.sy(0);
     const dim = clamp(1.15 - z * 0.45, 0.45, 1) * (focus ? 0.4 : 1);
-    const circle = (r: number, a: number, w: number, dash: number[] = [], ox = 0, oy = 0) => {
-      g.strokeStyle = `rgba(${CIRCLE},${a * dim})`;
+    const circle = (r: number, a: number, w: number, dash: number[] = []) => {
+      const shown = opening?.circle(r) ?? 1;
+      if (!shown) return;
+      g.strokeStyle = `rgba(${CIRCLE},${a * dim * shown})`;
       g.lineWidth = w;
       g.setLineDash(dash);
       g.beginPath();
-      g.arc(X + ox * z, Y + oy * z, r * z, 0, 7);
+      g.arc(X, Y, r * z, 0, 7);
       g.stroke();
     };
     circle(400, 0.26, 1);
@@ -197,7 +207,7 @@ export class Painter {
     // Fine marks belong to the wide view. Close in they are gone; dashing such long lines would be slow.
     const fine = clamp((1.05 - z) / 0.35, 0, 1);
     if (fine) {
-      circle(1130, 0.3 * fine, 1.1, [6, 6], 330, -170);
+      circle(1315, 0.3 * fine, 1.1, [6, 6]);
       const spokes = (n: number, from: (h: number) => number, to: (h: number) => number) => {
         g.beginPath();
         for (let h = 0; h < n; h++) {
@@ -208,7 +218,7 @@ export class Painter {
         }
         g.stroke();
       };
-      g.strokeStyle = `rgba(${CIRCLE},${0.2 * dim * fine})`;
+      g.strokeStyle = `rgba(${CIRCLE},${0.2 * dim * fine * (opening?.circle(1200) ?? 1)})`;
       g.lineWidth = 1;
       g.setLineDash([3, 5]);
       spokes(12, () => 400, () => 1500);
@@ -226,7 +236,7 @@ export class Painter {
    */
   appLines(pick?: Pick): void {
     const { g } = this;
-    const { cam, model, W, H, linkAlpha, linkColor, linkWarm, linkPart, x, y } = this.sky;
+    const { cam, model, W, H, linkAlpha, linkColor, linkWarm, linkPart, x, y, opening } = this.sky;
     const { z } = cam.view;
     const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
     const hot = this.sky.hotLink;
@@ -240,6 +250,8 @@ export class Painter {
       if (a < 0.012 && !isWarm) continue;
       const k = model.links[n];
       if (pick && !pick(k.i, k.j)) continue;
+      const come = opening ? opening.line(k.i, k.j) : 1;
+      if (!come) continue;
       const x1 = cam.sx(x[k.i]);
       const x2 = cam.sx(x[k.j]);
       const y1 = cam.sy(y[k.i]);
@@ -263,7 +275,8 @@ export class Painter {
       };
       if (a >= 0.012) {
         const same = like(colored ? type.rgb : k.figure ? '236,200,168' : '206,196,180', a);
-        const q = curveOf(this.sky, k.i, k.j, k.lane, edge);
+        const whole = curveOf(this.sky, k.i, k.j, k.lane, edge);
+        const q = come >= 1 ? whole : k.i < k.j ? partOf(whole, 0, come) : partOf(whole, 1 - come, 1);
         if (k.figure || a > FAINT) same.curves.push(...this.gaps.pieces(q));
         else same.curves.push(q);
         if (colored && type.directional && Math.hypot(q[0] - q[4], q[1] - q[5]) > 34) same.heads.push(q);
@@ -298,7 +311,7 @@ export class Painter {
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
   ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
-    const { cam, own, born, calm, focus, selected, kind, lit, pointed, pulling, lighting } = this.sky;
+    const { cam, own, born, calm, focus, selected, kind, lit, pointed, pulling, lighting, opening } = this.sky;
     const { z } = cam.view;
     const hot = this.sky.hotOwn;
     let busy = false;
@@ -335,7 +348,8 @@ export class Painter {
         }
         busy = true;
       }
-      if (a < 0.02) continue;
+      if (opening) part *= opening.line(k.i, k.j);
+      if (a < 0.02 || !part) continue;
       const w = clamp(1 + z * 0.6, 1.15, 1.9) * (hot === id ? 1.35 : 1);
       const q = curveOf(this.sky, k.i, k.j, k.lane, lineEdge(z), part);
       const { rgb } = k.type;
@@ -358,7 +372,7 @@ export class Painter {
       g.lineWidth = w * 0.42;
       g.stroke();
       if (part < 1) {
-        this.glow(q[6], q[7], 26, 1);
+        if (!opening) this.glow(q[6], q[7], 26, 1);
       } else if (Math.hypot(q[0] - q[4], q[1] - q[5]) > 26) {
         const middle = this.gaps.clearOf(q, [0.5], w * 2.6);
         g.fillStyle = `rgba(${PALE},${a})`;
@@ -444,12 +458,13 @@ export class Painter {
   /** One star with its light, at these shares of their full strength. Returns its size. */
   private star(i: number, X: number, Y: number, zk: number, glow: number, light: HTMLCanvasElement, shine: number, share: number): number {
     const { g } = this;
-    const { model, alpha, flare, focus } = this.sky;
+    const { model, alpha, flare, focus, opening } = this.sky;
     const m = model.weight[i];
     const p = model.phase[i];
     // However far out, the faintest star stays big enough to see.
     const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow * 0.22);
-    const a = alpha[i];
+    const a = alpha[i] * (opening?.star(i) ?? 1);
+    if (!a) return r;
     if (a > 0.12) {
       this.glow(X, Y, r * (3.4 + m * 5) + glow * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow * 0.5 + flare[i]) * a * shine, light);
     }

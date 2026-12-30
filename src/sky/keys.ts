@@ -8,3 +8,6 @@ export const SKY_LESSON_KEY = 'gita-connects-sky-lesson-seen';
 
 /** The tab of the Explore panel that was used last. */
 export const SKY_TAB_KEY = 'gita-connects-sky-tab';
+
+/** For this visit only: the sky has opened in full. */
+export const SKY_OPENED_KEY = 'gita-connects-sky-opened';
