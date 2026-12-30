@@ -5,7 +5,7 @@ import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, 
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
 import { useAppView } from './hooks/useAppView.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
-import BrandLogo, { BrandMark } from './components/BrandLogo.js';
+import BrandLogo from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
 import CanvasCredit from './components/CanvasCredit.js';
 import VerseDetail from './components/VerseDetail.js';
@@ -603,8 +603,6 @@ function App() {
             <span className="chapters-fab-label">Chapters</span>
           </button>
         )}
-
-        {!sidebarOpen && !isMobile && <BrandMark className="brand-mark-floating" />}
 
         <div className="main-content">
           {/* Toolbar row: search centred, canvas tools to its right */}
