@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import {
   ChevronLeft, LayoutGrid, Maximize, Minus, Move, Plus, Redo2, Spline, Undo2, Waypoints,
 } from 'lucide-react';
-import { BrandMark } from '../components/BrandLogo.js';
+import BrandLogo from '../components/BrandLogo.js';
 import VerseDetail from '../components/VerseDetail.js';
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { MOBILE_BREAKPOINT, useMediaQuery } from '../hooks/useMediaQuery.js';
@@ -210,8 +210,7 @@ export default function SkyView({ connectionTypes, signedIn, onLeave, onOpenOnCa
 
       <header className="sky-top">
         <div className="sky-brand" data-cover>
-          <BrandMark />
-          <h1>Gita <em>Connects</em></h1>
+          <BrandLogo />
         </div>
         <SkySearch
           ref={search}

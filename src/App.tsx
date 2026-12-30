@@ -556,7 +556,9 @@ function App() {
     <div className={`app ${isMobile ? 'is-mobile' : ''}`}>
       <div className="app-body" inert={skyOpen}>
         <div className={`sidebar-wrapper ${isMobile ? 'sidebar-drawer' : ''} ${!sidebarOpen ? 'collapsed' : ''}`}>
-          <BrandLogo />
+          <div className="sidebar-brand">
+            <BrandLogo />
+          </div>
           <div className="section-header">
             <div className="section-info">
               <h2 className="section-title">Chapters & Verses</h2>
