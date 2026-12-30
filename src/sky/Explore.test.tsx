@@ -286,7 +286,7 @@ describe('the Explore button', () => {
 
     it('lists the key words, each with its meaning and number of verses', async () => {
       await openWords(userEvent.setup());
-      expect(rows()).toHaveLength(43);
+      expect(rows()).toHaveLength(63);
       expect(row('buddhi').textContent).toBe('buddhithe understanding that decides48');
       expect(rows()).toContain('mokṣa, 12 verses');
     });
@@ -307,7 +307,7 @@ describe('the Explore button', () => {
       const user = userEvent.setup();
       await openWords(user);
       await user.type(field(), 'sh');
-      expect(rows()).toHaveLength(43);
+      expect(rows()).toHaveLength(63);
       await user.type(field(), 'raddha');
       expect(rows()[0]).toBe('śraddhā, 15 verses');
       expect(engine.lensShown).toBeNull();
