@@ -86,7 +86,7 @@ describe('labels on the sky', () => {
     const under = () =>
       engine.names.tags.filter((t) => t.x < panel[0] + panel[2] && t.x + t.w > panel[0] && t.y < panel[1] + panel[3] && t.y + t.h > panel[1]);
     expect(under().length).toBeGreaterThan(0);
-    engine.showKinds(true);
+    engine.showExplore(true);
     engine.setLayout({
       panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0,
       covers: [...controls(1440, 900), panel], panels: [panel], lesson: null,
@@ -153,6 +153,34 @@ describe('labels on the sky', () => {
     vi.spyOn(engine, 'hotChapter', 'get').mockReturnValue(12);
     draw();
     expect(engine.names.count).toBe('20 verses');
+  });
+
+  it('says beside each name how much of the chapter is in the lit theme, and moves nothing for it', () => {
+    open(1440, 900);
+    draw();
+    const places = () => engine.names.tags.map((t) => [t.x, t.y]);
+    const [before, numbered] = [places(), [...engine.names.numbered]];
+    engine.setLens({ of: 'theme', id: 'duty-and-action' });
+    draw();
+    const { chapters: inTheme } = engine.theme!;
+    expect(engine.names.tallies.length).toBeGreaterThan(8);
+    for (const { title, text } of engine.names.tallies) {
+      const c = (title.target as { chapter: number }).chapter;
+      expect(text).toBe(`${inTheme.get(c)} of ${engine.model.chapters[c].stars.length}`);
+    }
+    expect([places(), [...engine.names.numbered]]).toEqual([before, numbered]);
+    // None stands where it could be taken for another chapter's.
+    for (const { title, x, y, w } of engine.names.tallies) {
+      const near = engine.names.tags.filter((t) => t !== title && x - 18 < t.x + t.w && x + w + 18 > t.x && y - 18 < t.y + t.h && y + 18 > t.y);
+      expect(near).toEqual([]);
+    }
+    // Under the pointer, a chapter without any says so.
+    vi.spyOn(engine, 'hotChapter', 'get').mockReturnValue(10);
+    draw();
+    expect(engine.names.count).toBe('0 of 42');
+    engine.setLens(null);
+    draw();
+    expect(engine.names.tallies).toEqual([]);
   });
 });
 

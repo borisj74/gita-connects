@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  BookMarked, Tag, Link2, X, Plus, Check, Sparkles,
+  BookMarked, Tag, Link2, X, Plus, Check, Sparkle, Sparkles,
   ChevronDown, ChevronRight, ChevronUp,
 } from 'lucide-react';
 import { verses, connections, chapters } from '../data/index.js';
@@ -31,9 +31,10 @@ interface VerseDetailProps {
   onConnectTo?: (fromId: string, toId: string) => void;
   /**
    * Shown beside the night sky, which has no cards: the button starts a line
-   * there, and these lists of lines stand in for the canvas's own.
+   * there, the theme's name lights that theme, and these lists of lines stand
+   * in for the canvas's own.
    */
-  sky?: { onConnect: () => void; lines: ReactNode };
+  sky?: { onConnect: () => void; onTheme: () => void; lines: ReactNode };
 }
 
 type SectionKey = 'sanskrit' | 'transliteration' | 'translation' | 'commentary';
@@ -282,6 +283,15 @@ export default function VerseDetail({
     </nav>
   );
 
+  /** Some verses have a theme name of their own, with the name of their theme under it. */
+  const ownName = verse.cluster !== undefined && verse.theme !== clusterLabel(verse.cluster);
+  const themeButton = sky && verse.cluster && (
+    <button type="button" className="vd-theme-button" onClick={sky.onTheme} title="Show this theme in the sky">
+      {clusterLabel(verse.cluster)}
+      <Sparkle size={ownName ? 14 : 18} aria-hidden="true" />
+    </button>
+  );
+
   const body = (
     <div className="vd-body">
       {/* Theme */}
@@ -294,8 +304,10 @@ export default function VerseDetail({
             </span>
           )}
         </div>
-        <h3 className="vd-theme">{verse.theme ?? 'Uncurated verse'}</h3>
-        {verse.cluster && <div className="vd-cluster">{clusterLabel(verse.cluster)}</div>}
+        <h3 className="vd-theme">{themeButton && !ownName ? themeButton : (verse.theme ?? 'Uncurated verse')}</h3>
+        {verse.cluster && (!themeButton || ownName) && (
+          <div className="vd-cluster">{themeButton ?? clusterLabel(verse.cluster)}</div>
+        )}
       </section>
 
       <Disclosure id="sanskrit" label="Sanskrit" open={openSections.sanskrit} onToggle={toggleSection}

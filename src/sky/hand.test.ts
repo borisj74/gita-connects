@@ -325,22 +325,22 @@ describe('the hand on the sky', () => {
   describe('with the kinds of line open', () => {
     beforeEach(() => {
       goTo('middle');
-      engine.showKinds(true);
+      engine.showExplore(true);
       wait(300);
     });
 
     it('opens without moving the sky, and still scrolls and zooms', () => {
       const before = view();
-      engine.showKinds(false);
+      engine.showExplore(false);
       wait(300);
-      engine.showKinds(true);
+      engine.showExplore(true);
       wait(300);
       expect(view()).toEqual(before);
       wheel({ deltaX: 20, deltaY: 30 });
       expect(view().x).toBeGreaterThan(before.x);
       wheel({ ctrlKey: true, deltaY: -10 });
       expect(view().z).toBeGreaterThan(before.z);
-      expect(engine.ui.kinds).toBe(true);
+      expect(engine.ui.explore).toBe(true);
     });
 
     const places: [string, () => readonly [number, number]][] = [
@@ -353,11 +353,11 @@ describe('the hand on the sky', () => {
       it.each(places)('a press on %s only closes them', (_, place) => {
         engine.setTool(tool);
         for (const by of [0, 60]) {
-          engine.showKinds(true);
+          engine.showExplore(true);
           wait(300);
           const before = view();
           drag(place(), by, by);
-          expect([engine.ui.kinds, engine.ui.panel, engine.ui.choice, view()]).toEqual([false, null, null, before]);
+          expect([engine.ui.explore, engine.ui.panel, engine.ui.choice, view()]).toEqual([false, null, null, before]);
           expect([work().chapters, starPlaces(), work().lines]).toEqual([{}, {}, []]);
         }
       });
@@ -384,7 +384,7 @@ describe('the hand on the sky', () => {
       expect(view().z).toBeGreaterThan(z);
       // Also right after a press that closed them.
       goTo('middle');
-      engine.showKinds(true);
+      engine.showExplore(true);
       click();
       wait(100);
       click();
@@ -395,7 +395,7 @@ describe('the hand on the sky', () => {
     });
 
     it('a press that closes them stops no flight, keeps the keyboard on its star and saves nothing', () => {
-      engine.showKinds(false);
+      engine.showExplore(false);
       const press = (key: string, more: KeyboardEventInit = {}) => engine.key(new KeyboardEvent('keydown', { key, ...more }));
       engine.setTool('move');
       press('ArrowRight');
@@ -406,7 +406,7 @@ describe('the hand on the sky', () => {
       engine.zoomBy(1.5);
       const { z } = view();
       wait(50);
-      engine.showKinds(true);
+      engine.showExplore(true);
       drag([240, 100]);
       wait(1000);
       expect(view().z).toBeCloseTo(z * 1.5, 5);
@@ -419,7 +419,7 @@ describe('the hand on the sky', () => {
 
     it('steps aside for the card that chooses a kind', () => {
       engine.openChoice(0, 1);
-      expect(engine.ui.kinds).toBe(false);
+      expect(engine.ui.explore).toBe(false);
     });
   });
 

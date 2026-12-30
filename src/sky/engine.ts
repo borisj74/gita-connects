@@ -1,9 +1,10 @@
+import type { ClusterId } from '../clusters.js';
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { Camera } from './camera.js';
 import { FLICKER, Painter } from './draw.js';
 import { dragFrom, FAR, onStar, slop, tapOn, wheelDoes, type Drag, type Landing, type Tool } from './gestures.js';
 import { catchReach, chapterReach, clamp, distanceToCurve, nearestStar, outlineOf, starReach, tagAt, tipPlace, within } from './hit.js';
-import { SKY_LESSON_KEY } from './keys.js';
+import { SKY_LESSON_KEY, SKY_TAB_KEY } from './keys.js';
 import { likelyPartners } from './likely.js';
 import { footHome, nameHome, skyModel, starHome, type SkyModel } from './model.js';
 import { Names, type Held } from './names.js';
@@ -11,6 +12,7 @@ import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
 import { approach, ease, gather, mix, springAll } from './physics.js';
 import type { SkyStore } from './store.js';
+import { themeOf, type SkyTheme } from './themes.js';
 import {
   addLine, arrangeGroup, hasLine, joining, moveChapter, moveStars, putBack, removeGroup, removeLine, setNote,
   type Group, type Offset, type SkyLine,
@@ -36,6 +38,14 @@ export interface SkyChoice {
   type: string | null;
 }
 
+/** The one thing that is lit alone: a kind of line (`own` for the reader's own lines), or a theme. */
+export type Lens = { of: 'kind'; id: string } | { of: 'theme'; id: ClusterId };
+
+export const sameLens = (a: Lens | null, b: Lens | null): boolean => a?.of === b?.of && a?.id === b?.id;
+
+/** The two halves of the Explore panel. */
+export type ExploreTab = 'kinds' | 'themes';
+
 /** Everything the page around the sky needs to know. */
 export interface SkyUi {
   tool: Tool;
@@ -45,10 +55,12 @@ export interface SkyUi {
   choice: SkyChoice | null;
   /** The reader's constellation that is open, by group key. */
   open: string | null;
-  /** Only this kind of line is lit, or only the reader's own. */
-  lens: string | null;
-  /** The panel with the kinds of line is open. */
-  kinds: boolean;
+  /** What is kept lit. */
+  lens: Lens | null;
+  /** The Explore panel is open. */
+  explore: boolean;
+  /** The tab it shows, or will show when it opens. */
+  tab: ExploreTab;
   /** The line just drawn, while its note can be added. */
   made: string | null;
   /** The step of the walkthrough. Its card steps aside while something else is open. */
@@ -85,8 +97,10 @@ export interface SkyLayout {
   lesson: Rect | null;
 }
 
-/** Under this width the top bar and the controls are smaller, and the kinds of line open as a sheet. */
+/** Under this width the top bar and the controls are smaller, and the Explore panel opens as a sheet. */
 export const COMPACT = 1100;
+/** Under this width the controls have no room for a name, and the one of a lit theme stands above them. */
+const NARROW = 620;
 export const LESSON_VERSE = '2.47';
 
 export interface OwnLine {
@@ -132,6 +146,8 @@ interface Live {
 }
 
 const NONE: Offset = [0, 0];
+/** How high the name of a lit theme is above the controls of a narrow window, with the gap under it. */
+const THEME_ROW = 62;
 const PINK = '240,183,159';
 /** Further out than this the walkthrough's star is too small to press. */
 const LEAST_LESSON = 0.42;
@@ -141,11 +157,19 @@ const GHOST_ENDS = 1.6;
 const EMPTY_LAYOUT: SkyLayout = { panelWidth: 0, sheetHeight: 0, cardHeight: 0, cardSide: 0, madeHeight: 0, covers: [], panels: [], lesson: null };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function remember(key: string) {
+function remember(key: string, value = '1') {
   try {
-    localStorage.setItem(key, '1');
+    localStorage.setItem(key, value);
   } catch {
-    // The lesson shows again next time. Not worth saying.
+    // The lesson shows again next time, or the panel opens on its first tab. Not worth saying.
+  }
+}
+
+function lastTab(): ExploreTab {
+  try {
+    return localStorage.getItem(SKY_TAB_KEY) === 'themes' ? 'themes' : 'kinds';
+  } catch {
+    return 'kinds';
   }
 }
 
@@ -194,7 +218,8 @@ export class SkyEngine {
   hoverGroup: string | null = null;
 
   ui: SkyUi = {
-    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, kinds: false, made: null, lesson: null, lessonLost: false,
+    tool: 'connect', panel: null, linkFrom: null, choice: null, open: null, lens: null, explore: false, tab: lastTab(),
+    made: null, lesson: null, lessonLost: false,
   };
   types: SkyType[] = [];
   /** Average time to work out and draw a frame, in milliseconds. */
@@ -246,7 +271,7 @@ export class SkyEngine {
   private grown = 1;
   private pinch: { d: number; x: number; y: number } | null = null;
   private live: Live | null = null;
-  /** Presses on the sky since one closed the kinds of line. */
+  /** Presses on the sky since one closed the Explore panel. */
   private sinceShut = Infinity;
   private lifted: { chapter: number | null; stars: Set<number>; up: number } | null = null;
   /** A line let go in empty sky, on its way back to its star. */
@@ -256,7 +281,9 @@ export class SkyEngine {
   private hoverChapter: number | null = null;
   private hoverLink: number | null = null;
   private hoverOwn: string | null = null;
-  private peek: string | null = null;
+  private peek: Lens | null = null;
+  /** The theme the stars and lines were last eased toward. */
+  private easedFor: SkyTheme | null = null;
   /** The star the keyboard is on. */
   private keyAt: number | null = null;
   private tipFor: { star: number; lift: boolean } | { x: number; y: number } | null = null;
@@ -378,7 +405,7 @@ export class SkyEngine {
       on('wheel', this.wheel, { passive: false }),
       on('dblclick', (e) => {
         const [px, py] = this.local(e);
-        // The first of these two presses only closed the kinds of line.
+        // The first of these two presses only closed the Explore panel.
         if (this.sinceShut === 1) return;
         if (!this.space && this.starAt(px, py, false) === null && !this.focus && !this.nameAt(px, py)) {
           this.cam.fly(this.cam.wx(px), this.cam.wy(py), this.cam.view.z * 1.8, this.calm);
@@ -432,7 +459,7 @@ export class SkyEngine {
     const was = this.tall;
     this.arrange();
     this.measure();
-    if (this.compact && this.ui.kinds && this.ui.panel) this.showKinds(false);
+    if (this.compact && this.ui.explore && this.ui.panel) this.showExplore(false);
     if (first) {
       const a = this.aim();
       Object.assign(this.cam.view, { cx: a.x, cy: a.y });
@@ -483,12 +510,24 @@ export class SkyEngine {
     return this.ui.panel?.kind === 'verse' ? this.ui.panel.star : null;
   }
 
-  get lens(): string | null {
+  get lens(): Lens | null {
     return this.ui.lens;
   }
 
-  get lensShown(): string | null {
+  get lensShown(): Lens | null {
     return this.peek ?? this.ui.lens;
+  }
+
+  /** The kind of line that is lit now. */
+  get kind(): string | null {
+    const lens = this.lensShown;
+    return lens?.of === 'kind' ? lens.id : null;
+  }
+
+  /** The theme that is lit now. It steps aside while a line is drawn, and has no place in an open constellation. */
+  get theme(): SkyTheme | null {
+    const lens = this.peek ?? (this.pulling ? null : this.ui.lens);
+    return lens?.of === 'theme' && !this.focus ? themeOf(lens.id) : null;
   }
 
   private get pulled(): number | null {
@@ -719,6 +758,7 @@ export class SkyEngine {
     const top = !compact ? 64 : ui.choice ? 8 : 60;
     // The controls, and room for the name of a chapter that ends right above them.
     let bottom = compact ? 82 : 84;
+    if (W < NARROW && ui.lens?.of === 'theme') bottom += THEME_ROW;
     let right = 0;
     if (ui.panel) {
       if (layout.sheetHeight) bottom = layout.sheetHeight;
@@ -852,7 +892,7 @@ export class SkyEngine {
     this.focus = null;
     this.gatherGroup(found);
     this.keyAt = null;
-    this.set({ open: key, panel: null, lens: null, kinds: false, made: null });
+    this.set({ open: key, panel: null, lens: null, explore: false, made: null });
     this.aimStars();
     this.show(found.stars, 200, 1.25);
     this.say(`Opened ${found.group.name ?? 'constellation'}, ${plural(found.stars.length, 'verse')}`);
@@ -871,24 +911,70 @@ export class SkyEngine {
     this.say(tool === 'move' ? 'Move. Drag a star or a constellation.' : 'Connect. Pull a line from a star.');
   };
 
-  /** Open or close the panel with the kinds of line. The sky stays where it is. */
-  showKinds = (kinds: boolean): void => {
-    if (this.ui.kinds === kinds) return;
-    if (kinds) this.clearHover();
+  /** Open or close the Explore panel. The sky stays where it is. */
+  showExplore = (explore: boolean): void => {
+    if (this.ui.explore === explore) return;
+    if (explore) this.clearHover();
     else this.peek = null;
-    if (this.canvas) this.canvas.style.cursor = kinds ? 'default' : 'grab';
-    this.set({ kinds });
+    if (this.canvas) this.canvas.style.cursor = explore ? 'default' : 'grab';
+    this.set({ explore });
   };
 
-  /** Keep one kind lit, or none. */
-  setLens = (lens: string | null): void => {
-    this.showKinds(false);
+  /** Turn to a tab of the Explore panel. It opens there the next time too. */
+  showTab = (tab: ExploreTab): void => {
+    if (this.ui.tab === tab) return;
+    this.peek = null;
+    remember(SKY_TAB_KEY, tab);
+    this.set({ tab });
+  };
+
+  /** Keep one kind of line or one theme lit, or nothing. */
+  setLens = (lens: Lens | null): void => {
+    this.showExplore(false);
+    if (lens) this.showTab(lens.of === 'theme' ? 'themes' : 'kinds');
+    if (lens?.of === 'theme') return this.keepTheme(lens);
+    const was = this.ui.lens;
     this.set({ lens, panel: lens !== null && this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
     if (lens !== null && !this.compact && this.cam.view.z > 0.6 && !this.focus) this.whole();
-    this.say(lens === null ? 'All lines' : `${lens === 'own' ? 'Your own' : this.typeOf(lens).label} lines only`);
+    if (lens) this.say(`${lens.id === 'own' ? 'Your own' : this.typeOf(lens.id).label} lines only`);
+    else this.say(was?.of === 'theme' ? 'All verses' : 'All lines');
   };
 
-  peekLens = (lens: string | null): void => {
+  /** Keep a theme lit, and clear away whatever would hide it. */
+  private keepTheme(lens: Lens & { of: 'theme' }): void {
+    const { panel, made } = this.ui;
+    const theme = themeOf(lens.id);
+    const gathered = this.focus !== null;
+    if (gathered) {
+      this.focus = null;
+      this.aimStars();
+    }
+    // The verse the reader was on stays ringed, to be found again.
+    if (panel?.kind === 'verse') this.keyAt = panel.star;
+    this.set({
+      lens,
+      open: null,
+      linkFrom: null,
+      panel: this.compact || panel?.kind === 'verse' ? null : panel,
+      made: this.compact ? null : made,
+    });
+    if (gathered || this.compact || this.cam.view.z > 0.6 || !this.inView(theme)) this.whole();
+    this.say(`${theme.label}, ${plural(theme.count, 'verse')} in ${plural(theme.chapters.size, 'chapter')}`);
+  }
+
+  /** Whether any verse of a theme is in the free part of the window. */
+  private inView({ stars }: SkyTheme): boolean {
+    const { cam } = this;
+    const f = this.free();
+    return stars.some((has, i) => {
+      if (!has) return false;
+      const x = cam.sx(this.x[i]);
+      const y = cam.sy(this.y[i]);
+      return x > f.x && x < f.x + f.w && y > f.y && y < f.y + f.h;
+    });
+  }
+
+  peekLens = (lens: Lens | null): void => {
     this.peek = lens;
     this.wake();
   };
@@ -933,9 +1019,9 @@ export class SkyEngine {
 
   openMine = (): void => this.set({ panel: { kind: 'mine' }, made: null, ...this.oneSheet() });
 
-  /** On a small screen a panel takes the place of the kinds of line. A wide window has room for both. */
+  /** On a small screen a panel takes the place of the Explore panel. A wide window has room for both. */
   private oneSheet(): Partial<SkyUi> {
-    return this.compact ? { kinds: false } : {};
+    return this.compact ? { explore: false } : {};
   }
 
   closePanel = (): void => {
@@ -956,7 +1042,7 @@ export class SkyEngine {
 
   /** Pick the other verse by tapping it or searching for it. */
   startLink = (from: number): void => {
-    this.set({ linkFrom: from, panel: null, kinds: false, made: null, tool: 'connect' });
+    this.set({ linkFrom: from, panel: null, explore: false, made: null, tool: 'connect' });
     this.say(`Choose the verse to join with ${this.model.verses[from].id}`);
   };
 
@@ -968,7 +1054,7 @@ export class SkyEngine {
     this.set({
       choice: { from, to, swapped: false, type: null },
       panel: null,
-      kinds: false,
+      explore: false,
       made: null,
       linkFrom: null,
     });
@@ -1207,10 +1293,10 @@ export class SkyEngine {
     this.lose((p, id) => id === e.pointerId || !touch || !p.touch || e.isPrimary);
     this.pointers.set(e.pointerId, { x: px, y: py, touch });
     this.sinceShut++;
-    if (this.ui.kinds) {
-      // This press only closes the kinds of line: it takes hold of nothing, and stops nothing.
+    if (this.ui.explore) {
+      // This press only closes the Explore panel: it takes hold of nothing, and stops nothing.
       this.sinceShut = 0;
-      this.showKinds(false);
+      this.showExplore(false);
       this.canvas.style.cursor = 'default';
       return;
     }
@@ -1610,8 +1696,8 @@ export class SkyEngine {
   private look(px: number, py: number): void {
     this.at = [px, py];
     if (!this.canvas) return;
-    if (this.ui.choice || this.ui.kinds) {
-      this.canvas.style.cursor = this.space && !this.ui.kinds ? 'grab' : 'default';
+    if (this.ui.choice || this.ui.explore) {
+      this.canvas.style.cursor = this.space && !this.ui.explore ? 'grab' : 'default';
       return;
     }
     const l = this.land(px, py, false);
@@ -1831,7 +1917,7 @@ export class SkyEngine {
     this.lesson = { a, b };
     this.ghost = 0;
     remember(SKY_LESSON_KEY);
-    this.teach(1, { tool: 'connect', lens: null, kinds: false, made: null, panel: null, open: null, linkFrom: null });
+    this.teach(1, { tool: 'connect', lens: null, explore: false, made: null, panel: null, open: null, linkFrom: null });
   };
 
   /** Close the walkthrough. The view stays where it is. */
@@ -1850,8 +1936,8 @@ export class SkyEngine {
 
   /** The walkthrough's card is on the page: one card at a time, and it waits for the others. */
   get lessonShown(): boolean {
-    const { lesson, panel, choice, made, linkFrom, open, kinds } = this.ui;
-    return lesson !== null && !(kinds && this.compact) && !panel && !choice && !made && linkFrom === null && open === null;
+    const { lesson, panel, choice, made, linkFrom, open, explore } = this.ui;
+    return lesson !== null && !(explore && this.compact) && !panel && !choice && !made && linkFrom === null && open === null;
   }
 
   /** The verse to press, while the walkthrough points at it. */
@@ -1936,8 +2022,12 @@ export class SkyEngine {
     if (still) this.under = null;
     if (travelled || shifting || still !== this.wasStill) changed = true;
     this.wasStill = still;
-    if (this.easeStars(frames)) changed = true;
-    if (this.easeLinks(frames)) changed = true;
+    const { theme } = this;
+    // With reduced motion a theme is there at once, and gone at once.
+    const pace = calm && theme !== this.easedFor ? Infinity : frames;
+    this.easedFor = theme;
+    if (this.easeStars(pace, frames)) changed = true;
+    if (this.easeLinks(pace)) changed = true;
     if (this.names.step(frames, calm)) changed = true;
     // A line in the hand has light running along it, one let go is on its way back, and the walkthrough shows how.
     if (this.born.size || this.pulled !== null || this.back || this.showing) changed = true;
@@ -2132,23 +2222,23 @@ export class SkyEngine {
   }
 
   /** Bring every star toward how bright it should be now. */
-  private easeStars(frames: number): boolean {
+  private easeStars(pace: number, frames: number): boolean {
     const { model, focus, ui, alpha, glow, flare, cam, W, H } = this;
     const { choice } = ui;
     const chapter = this.hotChapter;
     const centre = this.centre;
     const source = choice ? null : (this.pulled ?? ui.linkFrom);
     const partners = source !== null ? this.likely(source) : null;
-    const lens = this.lensShown;
+    const { kind, theme } = this;
     let lit: Set<number> | null = null;
-    if (lens !== null) {
+    if (kind !== null) {
       lit = new Set();
-      for (const k of this.own) if (lens === 'own' || k.type.id === lens) lit.add(k.i).add(k.j);
-      if (lens !== 'own') for (const k of model.links) if (k.type === lens) lit.add(k.i).add(k.j);
+      for (const k of this.own) if (kind === 'own' || k.type.id === kind) lit.add(k.i).add(k.j);
+      if (kind !== 'own') for (const k of model.links) if (k.type === kind) lit.add(k.i).add(k.j);
     }
     const lifted = this.lifted?.stars ?? null;
     const caught = this.hold?.caught ?? null;
-    const rate = approach(0.18, frames);
+    const rate = approach(0.18, pace);
     const outside: [number, number, number, number][] = [];
     let busy = false;
     for (let i = 0; i < model.count; i++) {
@@ -2164,6 +2254,10 @@ export class SkyEngine {
         const one = i === choice.from || i === choice.to;
         a = one ? 1 : focus ? a * 0.4 : 0.2;
         b = one ? 1 : 0;
+      } else if (theme) {
+        a = theme.stars[i] ? 1 : 0.2;
+        b = theme.stars[i] ? 0.6 : 0;
+        if (i === centre) a = b = 1;
       } else if (partners && !focus) {
         const s = partners.get(i);
         a = i === source ? 1 : s ? 0.75 + s * 0.25 : 0.26;
@@ -2177,7 +2271,8 @@ export class SkyEngine {
         if (i === centre) b = 1;
         else if (joined && !focus) b = 0.55;
       }
-      if (chapter !== null && model.chapterOf[i] === chapter && !focus) {
+      // Under the pointer a chapter's name says how much of it is in the theme. Its stars stay as they are.
+      if (chapter !== null && model.chapterOf[i] === chapter && !focus && !theme) {
         a = 1;
         b = Math.max(b, 0.45);
       }
@@ -2228,15 +2323,15 @@ export class SkyEngine {
   }
 
   /** Bring every app line toward how bright, and whether in color, it should be now. */
-  private easeLinks(frames: number): boolean {
+  private easeLinks(pace: number): boolean {
     const { model, focus, linkAlpha, linkColor, pulling, selected } = this;
     const { z } = this.cam.view;
-    const lens = this.lensShown;
+    const { kind, theme } = this;
     const centre = this.centre;
     const chapter = this.hotChapter;
     const hot = this.hotLink;
     const lifted = this.lifted?.stars ?? null;
-    const rate = approach(0.2, frames);
+    const rate = approach(0.2, pace);
     let busy = false;
     for (let n = 0; n < model.links.length; n++) {
       const k = model.links[n];
@@ -2246,8 +2341,10 @@ export class SkyEngine {
       let c = 0;
       const touches = centre !== null && (k.i === centre || k.j === centre);
       if (focus) a = focus.at.has(k.i) && focus.at.has(k.j) ? 0.35 : 0;
-      else if (lens !== null) {
-        c = k.type === lens ? 1 : 0;
+      else if (theme) {
+        a = theme.lines[n] ? 0.5 : k.figure ? 0.14 : inside ? 0.03 : 0;
+      } else if (kind !== null) {
+        c = k.type === kind ? 1 : 0;
         a = c ? 0.82 : inside ? 0.05 : 0;
       } else if (pulling) {
         c = touches ? 1 : 0;
@@ -2259,7 +2356,7 @@ export class SkyEngine {
         c = 1;
         a = 0.75;
       }
-      if (chapter !== null && lens === null && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
+      if (chapter !== null && kind === null && !theme && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
         a = k.figure ? 1 : 0.3;
       }
       if (n === hot) a = c = 1;

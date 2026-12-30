@@ -10,6 +10,8 @@ import { ease, mix } from './physics.js';
 
 const PALE = '255,248,234';
 const CIRCLE = '116,164,186';
+/** Lines between two verses of the lit theme. One quiet color, because a line's color says its kind. */
+const THEME_LINE = '244,214,156';
 
 const canvas = (w: number, h: number) => {
   const c = document.createElement('canvas');
@@ -18,15 +20,22 @@ const canvas = (w: number, h: number) => {
   return c;
 };
 
+type Stops = readonly (readonly [at: number, color: string])[];
+
+const STARLIGHT: Stops = [
+  [0, 'rgba(255,246,228,.95)'], [0.08, 'rgba(255,240,214,.55)'], [0.28, 'rgba(214,214,236,.16)'], [1, 'rgba(160,180,230,0)'],
+];
+/** Warmer, for the stars of the lit theme. */
+const WARM_LIGHT: Stops = [
+  [0, 'rgba(255,240,208,.95)'], [0.08, 'rgba(255,220,160,.6)'], [0.32, 'rgba(255,182,104,.22)'], [1, 'rgba(255,150,80,0)'],
+];
+
 /** The soft light around a star. */
-function starlight(): HTMLCanvasElement {
+function starlight(stops: Stops): HTMLCanvasElement {
   const c = canvas(128, 128);
   const g = c.getContext('2d')!;
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, 'rgba(255,246,228,.95)');
-  r.addColorStop(0.08, 'rgba(255,240,214,.55)');
-  r.addColorStop(0.28, 'rgba(214,214,236,.16)');
-  r.addColorStop(1, 'rgba(160,180,230,0)');
+  stops.forEach(([at, color]) => r.addColorStop(at, color));
   g.fillStyle = r;
   g.fillRect(0, 0, 128, 128);
   return c;
@@ -99,7 +108,8 @@ export class Painter {
   g: CanvasRenderingContext2D;
   /** Where the words are that lines stop for. */
   gaps = new Gaps([], 0, 0);
-  private readonly light = starlight();
+  private readonly light = starlight(STARLIGHT);
+  private readonly warm = starlight(WARM_LIGHT);
   private readonly haze = milkyWay();
 
   private readonly sky: SkyEngine;
@@ -210,7 +220,7 @@ export class Painter {
    */
   appLines(pick?: Pick): void {
     const { g } = this;
-    const { cam, model, W, H, linkAlpha, linkColor, x, y } = this.sky;
+    const { cam, model, W, H, linkAlpha, linkColor, x, y, theme } = this.sky;
     const { z } = cam.view;
     const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
     const hot = this.sky.hotLink;
@@ -229,7 +239,7 @@ export class Painter {
       }
       const colored = linkColor[n] > 0.5;
       const type = this.sky.typeOf(k.type);
-      const rgb = colored ? type.rgb : k.figure ? '236,200,168' : '206,196,180';
+      const rgb = colored ? type.rgb : theme?.lines[n] ? THEME_LINE : k.figure ? '236,200,168' : '206,196,180';
       const alpha = a < 0.06 ? Math.round(a * 200) / 200 : Math.round(a * 50) / 50;
       const w = width * (colored ? 1.25 : k.figure ? 1.2 : 1) * (n === hot ? 1.7 : 1);
       const key = `${rgb}|${alpha}|${w}`;
@@ -261,7 +271,7 @@ export class Painter {
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
   ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
-    const { cam, own, born, calm, focus, selected, lensShown, pulling } = this.sky;
+    const { cam, own, born, calm, focus, selected, kind, theme, pulling } = this.sky;
     const { z } = cam.view;
     const hot = this.sky.hotOwn;
     let busy = false;
@@ -270,7 +280,8 @@ export class Painter {
       if (pick && !pick(k.i, k.j)) continue;
       const id = k.line.id;
       let a = 1;
-      if (lensShown !== null && lensShown !== 'own' && k.type.id !== lensShown) a = 0.12;
+      if (theme) a = theme.stars[k.i] && theme.stars[k.j] ? 1 : 0.35;
+      else if (kind !== null && kind !== 'own' && k.type.id !== kind) a = 0.12;
       else if (selected !== null && k.i !== selected && k.j !== selected) a = 0.35;
       else if (pulling) a = 0.4;
       if (focus && !(focus.at.has(k.i) && focus.at.has(k.j))) a = 0;
@@ -371,7 +382,7 @@ export class Painter {
 
   stars(pick?: (i: number) => boolean): void {
     const { g } = this;
-    const { cam, model, x, y, W, H, alpha, glow, flare, focus } = this.sky;
+    const { cam, model, x, y, W, H, alpha, glow, flare, focus, theme } = this.sky;
     const zk = clamp(cam.view.z ** 0.42, 0.55, 1.7);
     for (let i = 0; i < model.count; i++) {
       if (pick && !pick(i)) continue;
@@ -384,7 +395,7 @@ export class Painter {
       const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow[i] * 0.22);
       const a = alpha[i];
       if (a > 0.12) {
-        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a);
+        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a, theme?.stars[i] ? this.warm : this.light);
       }
       // Sized like a star map: gold dots, then four points, then eight for the verses with the most links.
       const o = clamp(a, 0, 1);
@@ -429,11 +440,11 @@ export class Painter {
     g.stroke();
   }
 
-  private glow(x: number, y: number, r: number, a: number): void {
+  private glow(x: number, y: number, r: number, a: number, light = this.light): void {
     const { g } = this;
     g.globalCompositeOperation = 'lighter';
     g.globalAlpha = clamp(a, 0, 1);
-    g.drawImage(this.light, x - r, y - r, r * 2, r * 2);
+    g.drawImage(light, x - r, y - r, r * 2, r * 2);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   }
