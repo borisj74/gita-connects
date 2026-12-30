@@ -1,7 +1,7 @@
 import type { SkyEngine } from './engine.js';
 import { clamp } from './hit.js';
 import { along, curveOf, figureEdge, Gaps, lineEdge, partOf, type Curve } from './lines.js';
-import { ease, mix } from './physics.js';
+import { approach, ease, mix } from './physics.js';
 
 /**
  * Everything on the canvas except words (see names.ts). Colors follow an old
@@ -298,7 +298,7 @@ export class Painter {
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
   ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
-    const { cam, own, born, calm, focus, selected, kind, lit, pulling, lighting } = this.sky;
+    const { cam, own, born, calm, focus, selected, kind, lit, pointed, pulling, lighting } = this.sky;
     const { z } = cam.view;
     const hot = this.sky.hotOwn;
     let busy = false;
@@ -307,13 +307,20 @@ export class Painter {
       if (pick && !pick(k.i, k.j)) continue;
       const id = k.line.id;
       let a = 1;
-      if (lit) a = lit.stars[k.i] && lit.stars[k.j] ? 1 : 0.35;
+      if (lit) a = (lit.stars[k.i] && lit.stars[k.j]) || k.i === pointed || k.j === pointed ? 1 : 0.35;
       else if (kind !== null && kind !== 'own' && k.type.id !== kind) a = 0.12;
       else if (selected !== null && k.i !== selected && k.j !== selected) a = 0.35;
       else if (pulling) a = 0.4;
       if (focus && !(focus.at.has(k.i) && focus.at.has(k.j))) a = 0;
       if (hot === id) a = 1;
       if (lighting) a = mix(this.ownFrom.get(id) ?? a, a, lighting.rest);
+      else if (lit && !calm) {
+        const was = this.ownNow.get(id) ?? a;
+        if (Math.abs(a - was) > 0.01) {
+          a = mix(was, a, approach(0.2, frames));
+          busy = true;
+        }
+      }
       this.ownNow.set(id, a);
       let part = 1;
       const since = born.get(id);

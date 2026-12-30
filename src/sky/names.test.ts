@@ -156,11 +156,11 @@ describe('labels on the sky', () => {
     expect(engine.names.count).toBe('20 verses');
   });
 
-  it('says beside each name how much of the chapter is in the lit theme, and moves nothing for it', () => {
+  it('says beside each name how much of the chapter is in the lit theme, and moves no name for it', () => {
     open(1440, 900);
     draw();
     const places = () => engine.names.tags.map((t) => [t.x, t.y]);
-    const [before, numbered] = [places(), [...engine.names.numbered]];
+    const before = places();
     engine.setLens({ of: 'theme', id: 'duty-and-action' });
     draw();
     const { chapters: inTheme } = engine.theme!;
@@ -169,7 +169,7 @@ describe('labels on the sky', () => {
       const c = (title.target as { chapter: number }).chapter;
       expect(text).toBe(`${inTheme.get(c)} of ${engine.model.chapters[c].stars.length}`);
     }
-    expect([places(), [...engine.names.numbered]]).toEqual([before, numbered]);
+    expect(places()).toEqual(before);
     // None stands where it could be taken for another chapter's.
     for (const { title, x, y, w } of engine.names.tallies) {
       const near = engine.names.tags.filter((t) => t !== title && x - 18 < t.x + t.w && x + w + 18 > t.x && y - 18 < t.y + t.h && y + 18 > t.y);

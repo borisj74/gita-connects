@@ -111,6 +111,11 @@ export class LightUp {
     return gentle(this.t / (this.kind === 'order' ? DIM : FADE));
   }
 
+  /** How far a lit verse has come, for its number to come in with it. */
+  shareOf(i: number): number {
+    return this.kind === 'order' && this.lit?.stars[i] ? gentle((this.t - this.starts[i]) / FADE) : this.rest;
+  }
+
   /** Move a star toward this brightness. Returns false if it is no longer part of the animation. */
   star(i: number, a: number, b: number, sky: Brightness): boolean {
     const { from, lit, full, kind, t } = this;
