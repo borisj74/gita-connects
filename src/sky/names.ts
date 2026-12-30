@@ -41,10 +41,13 @@ const NUMBER_SIZES = [13, 12, 11, 10];
 const EDGE_NAME = 16;
 /** From here every chapter shows all its numbers, however little of the window it fills. */
 const ALL_NUMBERS = 0.6;
+/** In a window narrower than this, with the whole sky in it, numbers are smaller, or they would cover it. */
+const PHONE = 620;
 /** From here there is room between the stars for numbers of full size. */
 const ROOMY = 1;
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
+const overlap = (a: Rect, b: Rect) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
 type Taken = (x: number, y: number, w: number, h: number) => boolean;
 
 /** A chapter's name or number, or the name of one of the reader's own constellations, where it was laid out. */
@@ -67,6 +70,18 @@ interface StarNumber {
   w: number;
   size: number;
   /** Which side of its star it stands on. From SHORT_LINE on, a short line joins the two. */
+  spot: number;
+}
+
+/** A number that has its place on the sky: its middle, and how far its star reaches. */
+interface Placed {
+  i: number;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+  strong: boolean;
+  r: number;
   spot: number;
 }
 
@@ -144,6 +159,12 @@ export class Names {
   /** Numbers that have just been worked out, and how far they have come in, from 0 to 1. */
   private fresh: ReadonlySet<number> = new Set();
   private comeIn = 1;
+  /** Numbers that have just gone, and how much of them is left. Only where other verses light up or are pointed at. */
+  private going: StarNumber[] = [];
+  private goingBy = 0;
+  private wasLit = false;
+  /** The numbers of the lit verses with none pointed at, and what they were worked out for. */
+  private litBase: { key: string; numbers: StarNumber[] } = { key: '', numbers: [] };
   private used: Rect[] = [];
   private readonly narrow = foldAll(NARROW);
   private readonly wide = foldAll(WIDE);
@@ -183,9 +204,9 @@ export class Names {
 
   /** Everything a layout depends on once the sky is at rest. */
   private reasons(): readonly unknown[] {
-    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, lit } = this.sky;
+    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, lit, pointed, litNumbers } = this.sky;
     const { x, y, z, cx, cy } = cam.view;
-    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, lit];
+    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, lit, pointed, litNumbers];
   }
 
   /**
@@ -205,10 +226,15 @@ export class Names {
     this.ownNames(g, used, taken, still);
     if (!sky.focus) this.chapterNames(g, used, taken);
     if ('letterSpacing' in g) g.letterSpacing = '0px';
-    if (still) this.verseNumbers(g, used, taken);
-    else this.keepNumbers(g, taken);
-    this.countVerses(g, taken);
+    // They belong to the names, so numbers make way for them.
     this.tallyVerses(g, used, taken, still);
+    const before = this.shown;
+    if (!still) this.keepNumbers(g, taken);
+    else if (sky.lit) this.litVerses(g, used, taken);
+    else this.verseNumbers(g, used, taken);
+    if (still && (sky.lit || this.wasLit)) this.letGo(before, taken);
+    if (still) this.wasLit = sky.lit !== null;
+    this.countVerses(g, taken);
     this.numbered = new Set(this.shown.map((n) => n.i));
     this.laidFor = this.late ? null : reasons;
     if (this.late) sky.wake();
@@ -221,11 +247,12 @@ export class Names {
 
   /** New numbers fade in, and old tallies out. Returns whether any still is. */
   step(frames: number, instant: boolean): boolean {
-    if (this.comeIn >= 1 && this.tallyIn >= 1 && !this.goneBy) return false;
+    if (this.comeIn >= 1 && this.tallyIn >= 1 && !this.goneBy && !this.goingBy) return false;
     const by = instant ? 1 : frames / 11;
     this.comeIn = Math.min(1, this.comeIn + by);
     this.tallyIn = Math.min(1, this.tallyIn + by);
     this.goneBy = instant ? 0 : Math.max(0, this.goneBy - frames / 15);
+    this.goingBy = instant ? 0 : Math.max(0, this.goingBy - by);
     return true;
   }
 
@@ -279,6 +306,12 @@ export class Names {
   /** Numbers that no longer fit go as the sky shrinks away from where they were worked out. */
   private get room(): number {
     return clamp((this.sky.cam.view.z / this.settledZoom - 0.55) / 0.3, 0, 1);
+  }
+
+  /** How much of a number shows: a new one comes in, with its verse if that is lighting up, and an old one goes. */
+  private partOf(n: StarNumber): number {
+    if (this.goingBy && this.going.includes(n)) return this.goingBy;
+    return this.fresh.has(n.i) ? this.comeIn * (this.sky.lighting?.shareOf(n.i) ?? 1) : 1;
   }
 
   /** The tallies to draw, and how much of them shows. */
@@ -382,11 +415,11 @@ export class Names {
     if (tracks) g.letterSpacing = '0px';
 
     const { room } = this;
-    for (const n of this.shown) {
+    for (const n of this.goingBy ? [...this.going, ...this.shown] : this.shown) {
       if (!wanted(!!held && held.stars.has(n.i))) continue;
       const strong = sky.labelRank(n.i) >= 3;
       // Dimmed with its star while something else is in hand, but still there to read.
-      g.globalAlpha = (strong ? 1 : Math.max(0.42, clamp(alpha[n.i], 0, 1) * 0.86) * room) * (this.fresh.has(n.i) ? this.comeIn : 1);
+      g.globalAlpha = (strong ? 1 : Math.max(0.42, clamp(alpha[n.i], 0, 1) * 0.86) * room) * this.partOf(n);
       if (g.globalAlpha === 0) continue;
       const [sx, sy] = [cam.sx(x[n.i]), cam.sy(y[n.i])];
       const [px, py] = [sx + n.dx, sy + n.dy];
@@ -745,6 +778,140 @@ export class Names {
     }
   }
 
+  /** Let numbers that no longer show fade, where nothing else has come in their place. */
+  private letGo(before: StarNumber[], taken: Taken): void {
+    const { cam, x, y, calm } = this.sky;
+    const now = new Set(this.shown.map((n) => n.i));
+    const gone = before.filter((n) => {
+      const h = digits(n.size);
+      return !now.has(n.i) && !taken(cam.sx(x[n.i]) + n.dx - n.w / 2, cam.sy(y[n.i]) + n.dy - h / 2, n.w, h);
+    });
+    if (!gone.length || calm) {
+      this.going = this.going.filter((n) => !now.has(n.i));
+      return;
+    }
+    this.going = gone;
+    this.goingBy = 1;
+  }
+
+  /**
+   * While a theme or word is on, the numbers of its verses, as many as fit without touching. The verse pointed at and
+   * those it is linked to come on top. The others stay where they are, or make way until the pointer leaves.
+   */
+  private litVerses(g: CanvasRenderingContext2D, used: Rect[], taken: Taken): void {
+    const sky = this.sky;
+    const { cam, model, W, H, lit, pointed } = sky;
+    const { z } = cam.view;
+    const zk = clamp(z ** 0.42, 0.55, 1.7);
+    const under = (x: number, y: number) => sky.covers.some((u) => x > u[0] && x < u[0] + u[2] && y > u[1] && y < u[1] + u[3]);
+    const at = (i: number) => [cam.sx(sky.x[i]), cam.sy(sky.y[i])] as const;
+    const here = (i: number) => {
+      const [x, y] = at(i);
+      return x >= 0 && x <= W && y >= 0 && y <= H && !under(x, y);
+    };
+    /** Stars no number may cover: the lit ones, and those that are linked to the one pointed at. */
+    const ends = pointed === null ? [] : sky.linkedTo(pointed).filter(here);
+    const mark = (i: number) => [...at(i), (1 + model.weight[i] * 2.7) * zk * 0.6] as const;
+    const verses = model.byWeight.filter((i) => lit!.stars[i] && here(i)).map(mark);
+    const marks = pointed === null ? verses : [...verses, ...[pointed, ...ends].map(mark)];
+    /** Whether a number is nearer to its own star than to any other that could be meant. */
+    const plain = (i: number, x: number, y: number, w: number, h: number) => {
+      const far = (a: number, b: number) => Math.hypot(Math.max(0, Math.abs(a - x) - w / 2), Math.max(0, Math.abs(b - y) - h / 2));
+      const own = far(...at(i));
+      return !keep.some(([a, b]) => Math.abs(a - x) < w / 2 + own && Math.abs(b - y) < h / 2 + own && far(a, b) < own);
+    };
+    const [large, small] = W < PHONE && z < 0.42 ? [11, 10] : [13, 11];
+    const reach = (i: number) => Math.max((1 + model.weight[i] * 2.7) * zk, pointsOf(model.weight[i], zk) - 2);
+    /** The stars to keep clear of now: the ones linked to the verse pointed at only count for its own numbers. */
+    let keep = verses;
+    const open = (x: number, y: number, w: number, h: number) =>
+      x - w / 2 > 3 && x + w / 2 < W - 3 && y - h / 2 > 1 && y + h / 2 < H - 1 &&
+      !taken(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2) &&
+      !keep.some(([a, b, r]) => Math.abs(a - x) < w / 2 + r && Math.abs(b - y) < h / 2 + r);
+    const boxOf = (n: StarNumber): Rect => {
+      const [x, y] = at(n.i);
+      const h = digits(n.size);
+      return [x + n.dx - n.w / 2 - 1, y + n.dy - h / 2 - 1, n.w + 2, h + 2];
+    };
+    /** The first side of a star that is free, or null. */
+    const find = (i: number, size: number, spots: number, also: (x: number, y: number, w: number, h: number) => boolean = () => true): StarNumber | null => {
+      g.font = `600 ${size}px ${TEXT}`;
+      const w = this.width(g, model.verses[i].id);
+      const h = digits(size);
+      const [x, y] = at(i);
+      for (let spot = 0; spot < spots; spot++) {
+        const [dx, dy] = spotAt(spot, reach(i), w, h);
+        if (open(x + dx, y + dy, w, h) && plain(i, x + dx, y + dy, w, h) && also(x + dx, y + dy, w, h)) return { i, dx, dy, w, size, spot };
+      }
+      return null;
+    };
+    const lines = this.lines();
+
+    // The verses themselves, the best known first, as if none was pointed at.
+    const hand = sky.inHand.filter((i) => i !== pointed || i === sky.selected);
+    const key = [cam.view.x, cam.view.y, z, cam.view.cx, cam.view.cy, W, H, sky.arrangement, lit!.label, sky.litNumbers, hand, used].join();
+    if (this.litBase.key !== key) {
+      const numbers: StarNumber[] = [];
+      const names = used.length;
+      const put = (n: StarNumber | null) => {
+        if (!n) return false;
+        numbers.push(n);
+        used.push(boxOf(n));
+        return true;
+      };
+      for (const i of hand) put(find(i, large, SPOTS) ?? this.anyway(g, i, reach(i)));
+      const left = sky.litNumbers ? model.byWeight.filter((i) => lit!.stars[i] && !hand.includes(i) && here(i)) : [];
+      // Best is a place clear of the lines, which would have to stop for it, and of the larger stars that aren't lit.
+      const others = model.byWeight.filter((i) => !lit!.stars[i] && model.weight[i] > 0.38 && here(i)).map(mark);
+      const clearFor = (i: number) => {
+        const [sx, sy] = at(i);
+        // Only the few that come near this star at all.
+        const near = lines.filter((q) => crosses(q, [sx, sy, reach(i) + 56, reach(i) + 30]));
+        const big = others.filter(([a, b]) => Math.abs(a - sx) < 90 && Math.abs(b - sy) < 60);
+        return (x: number, y: number, w: number, h: number) =>
+          !big.some(([a, b, r]) => Math.abs(a - x) < w / 2 + r && Math.abs(b - y) < h / 2 + r) &&
+          !near.some((q) => crosses(q, [x, y, w / 2 + 2, h / 2 + 2]));
+      };
+      const rest = left.filter((i) => !put(find(i, large, SHORT_LINE, clearFor(i)) ?? find(i, large, SHORT_LINE)));
+      for (const i of rest) put(find(i, small, SHORT_LINE));
+      used.length = names;
+      this.litBase = { key, numbers };
+    }
+    let numbers = this.litBase.numbers;
+    if (pointed !== null) {
+      keep = marks;
+      const boxes = new Map(numbers.map((n) => [n.i, boxOf(n)]));
+      const apart = (x: number, y: number, w: number, h: number) => ![...boxes.values()].some((u) => overlap([x - w / 2, y - h / 2, w, h], u));
+      const top: StarNumber[] = [];
+      for (const i of [pointed, ...ends]) {
+        if (top.some((n) => n.i === i)) continue;
+        const own = numbers.find((n) => n.i === i);
+        const n = own && !top.some((t) => overlap(boxOf(t), boxOf(own))) && open(at(i)[0] + own.dx, at(i)[1] + own.dy, own.w, digits(own.size))
+          ? own
+          : (find(i, large, SHORT_LINE, apart) ?? find(i, large, SHORT_LINE) ?? (i === pointed ? this.anyway(g, i, reach(i)) : find(i, small, SPOTS)));
+        if (!n) continue;
+        top.push(n);
+        used.push(boxOf(n));
+      }
+      const mine = new Set(top.map((n) => n.i));
+      const stars = [pointed, ...ends].map(mark).map(([a, b, r]): Rect => [a - r, b - r, r * 2, r * 2]);
+      numbers = [...top, ...numbers.filter((n) => !mine.has(n.i) && ![...top.map(boxOf), ...stars].some((u) => overlap(u, boxOf(n))))];
+      for (const n of numbers.slice(top.length)) used.push(boxOf(n));
+    } else for (const n of numbers) used.push(boxOf(n));
+
+    this.settleNumbers(g, numbers.map((n) => ({
+      ...n, x: at(n.i)[0] + n.dx, y: at(n.i)[1] + n.dy, strong: sky.labelRank(n.i) >= 3, r: reach(n.i),
+    })), used, open, marks, lines);
+  }
+
+  /** A number where there is no room for it, for a verse that must have one. */
+  private anyway(g: CanvasRenderingContext2D, i: number, r: number): StarNumber {
+    g.font = `600 13px ${TEXT}`;
+    const w = this.width(g, this.sky.model.verses[i].id);
+    const [dx, dy] = spotAt(0, r, w, digits(13));
+    return { i, dx, dy, w, size: 13, spot: 0 };
+  }
+
   private verseNumbers(g: CanvasRenderingContext2D, used: Rect[], taken: Taken): void {
     const sky = this.sky;
     const { cam, model, W, H } = sky;
@@ -779,17 +946,6 @@ export class Names {
       n.rank >= 5 ? 0 : n.numbering ? (model.chapterOf[n.i] === main ? 1 : 2) : n.rank >= 3 ? 3 : 4;
     wanted.sort((a, b) => turn(a) - turn(b) || b.rank - a.rank);
 
-    interface Placed {
-      i: number;
-      id: string;
-      x: number;
-      y: number;
-      w: number;
-      size: number;
-      strong: boolean;
-      r: number;
-      spot: number;
-    }
     const placed: Placed[] = [];
     /** What was taken before any number: controls and names. */
     const others = used.length;
@@ -802,9 +958,8 @@ export class Names {
       const { i, rank, numbering } = n;
       const strong = rank >= 3;
       const taught = sky.taught === i;
-      const { id } = model.verses[i];
       g.font = `600 ${size}px ${TEXT}`;
-      const w = this.width(g, id);
+      const w = this.width(g, model.verses[i].id);
       const h = digits(size);
       const r = taught ? 20 : (1 + model.weight[i] * 2.7) * zk;
       const own = numbering && !taught ? numbering.spots[model.chapters[model.chapterOf[i]].stars.indexOf(i)] : -1;
@@ -828,7 +983,7 @@ export class Names {
       }
       const [x, y] = at(spot);
       used.push([x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2]);
-      placed.push({ i, id, x, y, w, size, strong, r, spot });
+      placed.push({ i, x, y, w, size, strong, r, spot });
       return true;
     };
     const settle = () => {
@@ -900,7 +1055,17 @@ export class Names {
       Object.assign(p, { spot, x: x + dx, y: y + dy });
       used.push([p.x - w / 2 - 1, p.y - h / 2 - 1, w + 2, h + 2]);
     });
+    this.settleNumbers(g, placed, used, free, wanted.map((n) => [n.x, n.y]), lines);
+  }
 
+  /** The numbers have their places. Add what their verses are about where there is room, and bring in the new ones. */
+  private settleNumbers(
+    g: CanvasRenderingContext2D, placed: readonly Placed[], used: Rect[],
+    free: (x: number, y: number, w: number, h: number) => boolean, stars: readonly (readonly number[])[], lines: readonly Curve[],
+  ): void {
+    const sky = this.sky;
+    const { cam, model } = sky;
+    const { z } = cam.view;
     // What a verse is about goes only where no number has to make way for it.
     const themes: Theme[] = [];
     g.font = `400 13px ${TEXT}`;
@@ -918,7 +1083,7 @@ export class Names {
         const [dx, dy] = spotAt(spot, p.r, w, 13);
         if (free(sx + dx, sy + dy, w, 13)) places.push([sx + dx, sy + dy]);
       }
-      const offStars = places.filter(([x, y]) => !wanted.some((n) => Math.abs(n.x - x) < w / 2 + 3 && Math.abs(n.y - y) < 10));
+      const offStars = places.filter(([x, y]) => !stars.some(([a, b]) => Math.abs(a - x) < w / 2 + 3 && Math.abs(b - y) < 10));
       const at = offStars.find(([x, y]) => !lines.some((q) => crosses(q, [x, y, w / 2 + 2, 8.5]))) ?? offStars[0] ?? places[0];
       if (!at) continue;
       used.push([at[0] - w / 2 - 1, at[1] - 8, w + 2, 16]);
@@ -938,16 +1103,16 @@ export class Names {
   }
 
   /**
-   * The lines that numbers keep off: the figures of the chapters and the reader's own. Not those that only light up
+   * The lines that numbers keep off: the figures of the chapters, or those between lit verses, and the reader's own. Not those that only light up
    * under the pointer, or numbers would jump with it.
    */
   private lines(): Curve[] {
-    const { cam, W, H, model, own, focus } = this.sky;
+    const { cam, W, H, model, own, focus, lit } = this.sky;
     const { z } = cam.view;
     const here = (i: number) => !focus || focus.at.has(i);
     return [
-      ...model.links.flatMap((k) =>
-        (focus ? here(k.i) && here(k.j) : k.figure) ? [curveOf(this.sky, k.i, k.j, k.lane, k.figure ? figureEdge(z) : lineEdge(z))] : []),
+      ...model.links.flatMap((k, n) =>
+        (focus ? here(k.i) && here(k.j) : lit ? lit.lines[n] : k.figure) ? [curveOf(this.sky, k.i, k.j, k.lane, k.figure ? figureEdge(z) : lineEdge(z))] : []),
       ...own.flatMap((k) => (here(k.i) && here(k.j) ? [curveOf(this.sky, k.i, k.j, k.lane, lineEdge(z))] : [])),
     ].filter((q) => crosses(q, [W / 2, H / 2, W / 2, H / 2]));
   }
@@ -975,8 +1140,8 @@ export class Names {
   }
 
   /**
-   * How much of each chapter is in the lit theme, beside every name with room for it. These come last, so nothing
-   * moves for them. At rest each picks a side, and keeps it while the sky moves.
+   * How much of each chapter is in the lit theme, beside every name with room for it. Numbers make way for these,
+   * names don't. At rest each picks a side, and keeps it while the sky moves.
    */
   private tallyVerses(g: CanvasRenderingContext2D, used: Rect[], taken: Taken, still: boolean): void {
     const { cam, lit, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
@@ -998,8 +1163,7 @@ export class Names {
       for (let i = 0; i < model.count; i++) {
         if (Math.abs(cam.sx(xs[i]) - x - w / 2) < w / 2 + 4 && Math.abs(cam.sy(ys[i]) - y) < h / 2 + 2) return false;
       }
-      return still || !this.shown.some((n) =>
-        Math.abs(cam.sx(xs[n.i]) + n.dx - x - w / 2) < (n.w + w) / 2 + 2 && Math.abs(cam.sy(ys[n.i]) + n.dy - y) < (digits(n.size) + h) / 2);
+      return true;
     };
     const mistaken = (own: Title, x: number, y: number, w: number) =>
       [...this.titles, ...this.tallies.map((q) => ({ x: q.x, y: q.y - h / 2, w: q.w, h }))].some((q) =>

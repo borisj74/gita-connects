@@ -622,11 +622,32 @@ export class SkyEngine {
     return i === this.hover && !this.hold ? 0.55 : 0;
   }
 
+  /** The verse under the pointer or the keyboard while a theme or word is on. It shows its own lines and number then. */
+  get pointed(): number | null {
+    return this.litNumbers && !this.hold?.moved ? (this.hover ?? this.keyAt) : null;
+  }
+
+  /** Whether the lit verses show their numbers. Not yet while a row is only pointed at. */
+  get litNumbers(): boolean {
+    return this.lit !== null && this.litTo === 1;
+  }
+
+  /** The verse that has its number whatever else shows. A row that is pointed at leaves only that of an open verse. */
+  private get numberedFirst(): number | null {
+    return this.lit && !this.litNumbers ? this.selected : this.centre;
+  }
+
+  /** The verses a verse is linked to, by the app or by the reader. */
+  linkedTo(star: number): number[] {
+    this.areJoined(star, star);
+    return [...this.neighbours!.set];
+  }
+
   /** How much a verse's number deserves room. 3 and up are part of what the reader is doing; below 0 is hidden. */
   labelRank(i: number): number {
     const { choice } = this.ui;
-    const star = this.centre;
-    if (i === star || (choice && (i === choice.from || i === choice.to))) return 9;
+    const star = this.numberedFirst;
+    if (i === star || i === this.pointed || (choice && (i === choice.from || i === choice.to))) return 9;
     if (this.hold?.caught === i) return 8;
     if (this.taught === i) return 7;
     if (this.focus) return this.focus.at.has(i) ? 5 : -1;
@@ -636,6 +657,10 @@ export class SkyEngine {
       return s !== undefined ? 3 + s : this.model.weight[i];
     }
     if (choice) return -1;
+    if (this.lit) {
+      if (this.pointed !== null && this.areJoined(this.pointed, i)) return 2;
+      return this.litNumbers && this.lit.stars[i] ? this.model.weight[i] : -1;
+    }
     if (star !== null && this.areJoined(star, i)) return 4;
     return this.model.weight[i];
   }
@@ -659,7 +684,7 @@ export class SkyEngine {
   /** The stars that must keep their number, even while the sky moves. */
   get inHand(): number[] {
     const { choice } = this.ui;
-    const all = [this.centre, this.caught, this.taught, choice?.from ?? null, choice?.to ?? null];
+    const all = [this.numberedFirst, this.pointed, this.caught, this.taught, choice?.from ?? null, choice?.to ?? null];
     return [...new Set(all.filter((i) => i !== null))];
   }
 
@@ -2308,7 +2333,7 @@ export class SkyEngine {
     const { model, focus, ui, alpha, glow, warm, flare, cam, W, H, lighting } = this;
     const { choice } = ui;
     const chapter = this.hotChapter;
-    const centre = this.centre;
+    const { centre, pointed } = this;
     const source = choice ? null : (this.pulled ?? ui.linkFrom);
     const partners = source !== null ? this.likely(source) : null;
     const { kind, lit, litTo } = this;
@@ -2339,7 +2364,11 @@ export class SkyEngine {
       } else if (lit) {
         // Its glow is the warm light, which has a strength of its own.
         a = lit.stars[i] ? 1 : 0.2;
-        if (i === centre) a = b = 1;
+        if (i === centre || i === pointed) a = b = 1;
+        else if (!lit.stars[i] && pointed !== null && this.areJoined(pointed, i)) {
+          a = 0.85;
+          b = 0.3;
+        }
       } else if (partners && !focus) {
         const s = partners.get(i);
         a = i === source ? 1 : s ? 0.75 + s * 0.25 : 0.26;
@@ -2416,7 +2445,7 @@ export class SkyEngine {
     const { model, focus, linkAlpha, linkColor, linkWarm, linkPart, pulling, selected, lighting } = this;
     const { z } = this.cam.view;
     const { kind, lit, litTo } = this;
-    const centre = this.centre;
+    const { centre, pointed } = this;
     const chapter = this.hotChapter;
     const hot = this.hotLink;
     const lifted = this.lifted?.stars ?? null;
@@ -2435,6 +2464,11 @@ export class SkyEngine {
       else if (lit) {
         // Under a line between two lit verses too: the warm one draws itself over it.
         a = k.figure ? 0.14 : inside ? 0.03 : 0;
+        if (pointed !== null && (k.i === pointed || k.j === pointed)) {
+          c = 1;
+          a = 0.6;
+          w = 0;
+        }
       } else if (kind !== null) {
         c = k.type === kind ? 1 : 0;
         a = c ? 0.82 : inside ? 0.05 : 0;
