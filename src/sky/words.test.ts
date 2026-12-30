@@ -20,12 +20,15 @@ const text = new Set(
 describe('the key words', () => {
   it('has the verses and chapters that were checked', () => {
     expect(skyWords().map((w) => `${w.id} ${w.count}/${w.chapters.size}`)).toEqual([
-      'abhyāsa 7/4', 'adharma 5/3', 'ahaṅkāra 9/6', 'ajñāna 11/7', 'ātmā 103/17', 'avyakta 11/6', 'bhakti 28/9',
-      'bhaya 13/8', 'bhūta 64/17', 'brahma 36/12', 'buddhi 48/14', 'deha 27/14', 'dharma 25/10', 'dhyāna 3/3',
-      'duḥkha 28/11', 'guṇa 27/8', 'indriya 34/10', 'jñāna 61/13', 'kāma 37/13', 'karma 114/17', 'krodha 13/6',
-      'loka 44/17', 'manas 47/15', 'māyā 5/3', 'moha 17/8', 'mokṣa 12/8', 'phala 31/11', 'prajñā 8/1', 'prakṛti 25/9',
-      'prāṇa 10/7', 'puruṣa 30/10', 'rajas 26/6', 'śānti 15/8', 'saṅga 20/10', 'sannyāsa 14/5', 'sattva 29/7',
-      'śraddhā 15/8', 'sukha 39/14', 'tamas 28/8', 'tapas 25/10', 'tyāga 14/4', 'yajña 37/11', 'yoga 88/16',
+      'abhyāsa 7/4', 'adharma 5/3', 'ahaṅkāra 9/6', 'ajñāna 11/7', 'akṣara 13/6', 'ātmā 103/17', 'avyakta 11/6',
+      'bhakti 28/9', 'bhaya 13/8', 'bhūta 64/17', 'brahma 36/12', 'buddhi 48/14', 'dāna 15/6', 'deha 27/14',
+      'deva 39/10', 'dharma 25/10', 'dhṛti 12/6', 'dhyāna 3/3', 'duḥkha 28/11', 'dveṣa 6/5', 'guṇa 27/8',
+      'indriya 34/10', 'īśvara 20/9', 'janma 15/8', 'jñāna 61/13', 'kāla 16/7', 'kāma 37/13', 'karma 114/17',
+      'krodha 13/6', 'kṣetra 10/2', 'lobha 6/4', 'loka 44/17', 'manas 47/15', 'māyā 5/3', 'moha 17/8', 'mokṣa 12/8',
+      'mṛtyu 8/6', 'nirvāṇa 5/3', 'pāpa 18/10', 'phala 31/11', 'prajñā 8/1', 'prakṛti 25/9', 'prāṇa 10/7',
+      'prasāda 11/4', 'puṇya 9/5', 'puruṣa 30/10', 'rāga 11/8', 'rajas 26/6', 'śānti 15/8', 'saṅga 20/10',
+      'sannyāsa 14/5', 'sattva 29/7', 'siddhi 21/10', 'śraddhā 15/8', 'sukha 39/14', 'svabhāva 10/5', 'tamas 28/8',
+      'tapas 25/10', 'tyāga 14/4', 'veda 13/7', 'viṣaya 8/4', 'yajña 37/11', 'yoga 88/16',
     ]);
   });
 
@@ -63,6 +66,8 @@ describe('the key words', () => {
     const out: [string, RegExp][] = [
       ['bhakti', /vibhakt/], ['buddhi', /buddhvā/], ['jñāna', /yajñ|ajñān|’jñān/], ['dharma', /^adharm/],
       ['brahma', /brahmac/], ['yoga', /yukt/], ['avyakta', /^vyakt/],
+      ['kāla', /kalev/], ['dhṛti', /dhṛtar/], ['mṛtyu', /smṛ|amṛt|’mṛt/], ['akṣara', /^kṣar/], ['rāga', /vairāg/],
+      ['dveṣa', /ṣṭ|ṣy/], ['dāna', /dānav|idān/], ['īśvara', /anīś|bhogaiś/],
     ];
     for (const [word, look] of out) expect(formsOf(word).filter((f) => look.test(f)), word).toEqual([]);
     // avibhaktaṁ vibhakteṣhu, yajñānāṁ
@@ -79,6 +84,31 @@ describe('the key words', () => {
 
   it('counts the verbs of mokṣa and vimokṣaṇa', () => {
     for (const id of ['4.16', '4.32', '5.23', '9.1', '9.28', '18.66']) expect(uses('mokṣa', id), id).toBe(true);
+  });
+
+  it('counts veda as the noun, and not where it is only the verb "knows"', () => {
+    for (const id of ['2.42', '8.11', '15.1', '15.15', '15.18']) expect(uses('veda', id), id).toBe(true);
+    // na veda, vedāhaṁ, vedāvināśinaṁ, vedyaṁ, nirvedaṁ
+    for (const id of ['2.29', '4.5', '7.26', '2.21', '9.17', '2.52']) expect(uses('veda', id), id).toBe(false);
+  });
+
+  it('counts deveśa, the divine and the daiva of 18.14 with deva, and no name or heaven', () => {
+    for (const id of ['11.25', '11.37', '7.14', '16.5', '8.4', '18.14']) expect(uses('deva', id), id).toBe(true);
+    // devadattaṁ, vāsudevaḥ, divyaṁ, paridevanā
+    for (const id of ['1.15', '7.19', '8.8', '2.28']) expect(uses('deva', id), id).toBe(false);
+  });
+
+  it('counts those who are perfected with siddhi, and not the Siddhas of heaven', () => {
+    for (const id of ['4.38', '6.45', '7.3', '16.14']) expect(uses('siddhi', id), id).toBe(true);
+    for (const id of ['10.26', '11.21', '11.22', '11.36', '3.8']) expect(uses('siddhi', id), id).toBe(false);
+  });
+
+  it('finds svabhāva in 18.60, where the data spells it another way', () => {
+    expect(uses('svabhāva', '18.60')).toBe(true);
+  });
+
+  it('leaves out viṣaya where it is what the Vedas deal with', () => {
+    expect([uses('viṣaya', '2.45'), uses('viṣaya', '2.59')]).toEqual([false, true]);
   });
 
   it('calls tamas ignorance', () => {
@@ -108,6 +138,14 @@ describe('spelling', () => {
     ['bhakti', ['bhakti', 'bhakta', 'bhak']],
     ['yoga', ['yoga', 'yogi', 'yogī']],
     ['kāma', ['kāma', 'kama', 'kaama', 'kam']],
+    ['kṣetra', ['kṣetra', 'kshetra', 'ksetra', 'kṣhetra']],
+    ['īśvara', ['īśvara', 'ishvara', 'ishwara', 'isvara', 'eeshwara']],
+    ['mṛtyu', ['mṛtyu', 'mrityu', 'mrtyu', 'mṛityu']],
+    ['dhṛti', ['dhṛti', 'dhriti', 'dhrti']],
+    ['dveṣa', ['dveṣa', 'dvesha', 'dwesha']],
+    ['svabhāva', ['svabhāva', 'svabhava', 'swabhava']],
+    ['viṣaya', ['viṣaya', 'vishaya', 'visaya']],
+    ['nirvāṇa', ['nirvāṇa', 'nirvana', 'nirvaana']],
   ])('finds %s however it is written', (word, ways) => {
     for (const typed of ways) expect(keys(typed), typed).toContain(word);
   });

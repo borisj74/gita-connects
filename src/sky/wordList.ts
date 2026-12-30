@@ -39,6 +39,11 @@ export const KEY_WORDS: readonly KeyWord[] = [
     forms: 'ajñāna ajñānaṁ ajñānenāvṛtaṁ ’jñānaṁ',
   },
   {
+    word: 'akṣara',
+    meaning: 'what never perishes; a syllable',
+    forms: 'akṣarād akṣaraṁ akṣarāṇāṁ brahmākṣara cākṣara ityekākṣaraṁ ’kṣara',
+  },
+  {
     word: 'ātmā',
     meaning: 'the self, the soul',
     forms: `
@@ -93,9 +98,21 @@ export const KEY_WORDS: readonly KeyWord[] = [
       buddhir buddhis buddhitvān buddhyā durbuddher`,
   },
   {
+    word: 'dāna',
+    meaning: 'giving, a gift',
+    forms: 'dāna dānair dānaṁ dāne dānena dāneṣu',
+  },
+  {
     word: 'deha',
     meaning: 'the body',
     forms: 'deha dehā dehaṁ dehāntara dehavadbhir dehe deheṣu dehī dehikaṁ dehinaḥ dehinaṁ dehināṁ dehino',
+  },
+  {
+    word: 'deva',
+    meaning: 'a god, a shining being; what belongs to the gods',
+    forms: `
+      adhidaivaṁ cādhidaivataṁ daiva daivaṁ daivī daivīṁ daivo deva devā devaḥ devaṁ devān devānāṁ devāns
+      devarṣīṇāṁ devarṣir devasya devatā devatāḥ deveśa deveṣu sādhibhūtādhidaivaṁ`,
   },
   {
     word: 'dharma',
@@ -103,6 +120,11 @@ export const KEY_WORDS: readonly KeyWord[] = [
     forms: `
       dharma dharmāḥ dharmaṁ dharmān dharmāṇāṁ dharmāś dharmasya dharmasyāsya dharmāt dharmātmā dharmāviruddho
       dharme dharmo dharmyāddhi dharmyaṁ dharmyāmṛtaṁ`,
+  },
+  {
+    word: 'dhṛti',
+    meaning: 'firmness, steady will',
+    forms: 'dhṛteś dhṛti dhṛtiḥ dhṛtiṁ dhṛtir dhṛty dhṛtyā dhṛtyātmānaṁ',
   },
   {
     word: 'dhyāna',
@@ -113,6 +135,11 @@ export const KEY_WORDS: readonly KeyWord[] = [
     word: 'duḥkha',
     meaning: 'pain, unhappiness',
     forms: 'duḥkha duḥkhair duḥkhālayaṁ duḥkhaṁ duḥkhānāṁ duḥkhāntaṁ duḥkhataraṁ duḥkhe duḥkhena duḥkheṣu duḥkheṣv',
+  },
+  {
+    word: 'dveṣa',
+    meaning: 'aversion, hatred',
+    forms: 'dveṣa dveṣaḥ dveṣataḥ dveṣau',
   },
   {
     word: 'guṇa',
@@ -132,11 +159,28 @@ export const KEY_WORDS: readonly KeyWord[] = [
       śrotrādīnīndriyāṇyanye tvindriyāṇi vijitendriyaḥ viṣayendriya yasyendriyāṇi yatendriya`,
   },
   {
+    word: 'īśvara',
+    meaning: 'one who rules; the Lord',
+    forms: `
+      aiśvaraṁ īśvara īśvaraḥ īśvaraṁ īśvaro maheśvaraḥ maheśvaraṁ parameśvara parameśvaraṁ
+      utkrāmatīśvaraḥ viśveśvara yogeśvara yogeśvaraḥ yogeśvarāt yogeśvaro`,
+  },
+  {
+    word: 'janma',
+    meaning: 'birth, a life',
+    forms: 'janma janmanāṁ janmani janmāni janmasu',
+  },
+  {
     word: 'jñāna',
     meaning: 'knowledge, knowing',
     forms: `
       jñāna jñānā jñānād jñānāgni jñānāgniḥ jñānāḥ jñānaṁ jñānānāṁ jñānārtha jñānāsinātmanaḥ jñānasya jñānavān
       jñānāvasthita jñānavatāṁ jñāne jñānena jñānī jñānibhyo jñāninas jñānino`,
+  },
+  {
+    word: 'kāla',
+    meaning: 'time',
+    forms: 'kālaḥ kālaṁ kālānala kāle kālenātmani kāleneha kāleṣu kālo',
   },
   {
     word: 'kāma',
@@ -158,6 +202,16 @@ export const KEY_WORDS: readonly KeyWord[] = [
     word: 'krodha',
     meaning: 'anger',
     forms: 'krodha krodhā krodhād krodhaḥ krodhaṁ krodhas krodho krodhodbhavaṁ',
+  },
+  {
+    word: 'kṣetra',
+    meaning: 'a field; the body, as the field that is known',
+    forms: 'kṣetra kṣetrajña kṣetrajñayor kṣetraṁ kṣetre kṣetreṣu kṣetrī',
+  },
+  {
+    word: 'lobha',
+    meaning: 'greed',
+    forms: 'lobha lobhaḥ lobhas lobhena lobhopahata lubdho',
   },
   {
     word: 'loka',
@@ -187,6 +241,21 @@ export const KEY_WORDS: readonly KeyWord[] = [
     forms: 'mokṣa mokṣaṁ mokṣāya mokṣayiṣyāmi mokṣyase vimokṣaṇāt vimokṣāya vimokṣyase',
   },
   {
+    word: 'mṛtyu',
+    meaning: 'death',
+    forms: 'mṛtyu mṛtyuḥ mṛtyuṁ mṛtyur mṛtyuś',
+  },
+  {
+    word: 'nirvāṇa',
+    meaning: 'the end of material life, and its peace',
+    forms: 'nirvāṇa nirvāṇaṁ',
+  },
+  {
+    word: 'pāpa',
+    meaning: 'wrong, evil, and the one who does it',
+    forms: 'pāpa pāpā pāpād pāpaiḥ pāpaṁ pāpebhyaḥ pāpebhyo pāpena pāpeṣu pāpmā pāpmānaṁ',
+  },
+  {
     word: 'phala',
     meaning: 'fruit, result',
     forms: 'aphala aphalākāṅkṣibhir phala phalair phalākāṅkṣī phalaṁ phalāni phalāsaṅgaṁ phale phaleṣu',
@@ -207,11 +276,28 @@ export const KEY_WORDS: readonly KeyWord[] = [
     forms: 'prāṇa prāṇā prāṇaṁ prāṇāṁs prāṇān prāṇāpāna prāṇāpānau prāṇāyāma prāṇe prāṇendriya prāṇeṣu prāṇināṁ',
   },
   {
+    word: 'prasāda',
+    meaning: 'mercy, grace; a clear, calm mind',
+    forms: `
+      prasāda prasādāc prasādād prasādaḥ prasādaṁ prasādān prasādāt prasāde prasanna prasannātmā
+      prasannena`,
+  },
+  {
+    word: 'puṇya',
+    meaning: 'good and pure; the good that right deeds bring',
+    forms: 'puṇya puṇyā puṇyaṁ puṇye puṇyo',
+  },
+  {
     word: 'puruṣa',
     meaning: 'a person; the one who dwells in the body',
     forms: `
       puruṣa puruṣā puruṣaḥ pūruṣaḥ puruṣaṁ puruṣarṣabha puruṣas puruṣaś puruṣasya puruṣau puruṣo puruṣottama
       puruṣottamaḥ puruṣottamaṁ`,
+  },
+  {
+    word: 'rāga',
+    meaning: 'passion, being drawn to something',
+    forms: 'arāga rāga rāgāḥ rāgātmakaṁ rāgī',
   },
   {
     word: 'rajas',
@@ -246,6 +332,14 @@ export const KEY_WORDS: readonly KeyWord[] = [
     except: { 'sattvaṁ': ['10.41', '13.27', '18.40'] },
   },
   {
+    word: 'siddhi',
+    meaning: 'success, perfection',
+    forms: `
+      asiddhyoḥ asiddhyor sansiddhas sansiddhau sansiddhiṁ siddhānāṁ siddhāvasiddhau siddhaye siddhiṁ
+      siddhir siddho siddhy yogasansiddhaḥ`,
+    except: { 'siddhānāṁ': ['10.26'] },
+  },
+  {
     word: 'śraddhā',
     meaning: 'faith, trust',
     forms: `
@@ -256,6 +350,12 @@ export const KEY_WORDS: readonly KeyWord[] = [
     word: 'sukha',
     meaning: 'happiness, ease',
     forms: 'sukha sukhaḥ sukhaṁ sukhāni sukhasyaikāntikasya sukhe sukhena sukheṣu sukhī sukhinaḥ sukho',
+  },
+  {
+    word: 'svabhāva',
+    meaning: 'one’s own nature',
+    // svbhāva: how 18.60 is spelled in the data.
+    forms: 'svabhāva svabhāvaḥ svabhāvas svabhāvo svbhāva',
   },
   {
     word: 'tamas',
@@ -274,6 +374,18 @@ export const KEY_WORDS: readonly KeyWord[] = [
     word: 'tyāga',
     meaning: 'letting go',
     forms: 'parityāgas parityāgī tyāga tyāgāc tyāgaḥ tyāgaṁ tyāgas tyāgasya tyāge tyāgī tyāgīty tyāgo',
+  },
+  {
+    word: 'veda',
+    meaning: 'the sacred knowledge, the Vedas',
+    forms: 'veda vedā vedair vedaiś vedānāṁ vedānta vedāś vede vedeṣu vedo',
+    except: { 'veda': ['2.29', '4.5', '7.26'] },
+  },
+  {
+    word: 'viṣaya',
+    meaning: 'what a sense reaches for, such as a sound or a taste',
+    forms: 'viṣaya viṣayā viṣayān viṣayānanya viṣayāns viṣayendriya',
+    except: { 'viṣayā': ['2.45'] },
   },
   {
     word: 'yajña',
