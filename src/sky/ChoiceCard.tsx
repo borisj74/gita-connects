@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Minus } from 'lucide-react';
 import type { Verse } from '../types.js';
 import { useBookCredit, useVerseText, type VerseTextState } from '../hooks/useVerseText.js';
 import type { SkyEngine, SkyUi } from './engine.js';
 import { inOurWords } from './labels.js';
-import { Pair, TypeDot } from './parts.js';
+import { TypeDot } from './parts.js';
 import type { SkyType } from './palette.js';
 import { joining, type SkyWork } from './work.js';
 
@@ -65,7 +66,8 @@ function JoinedVerse({ verse, text }: { verse: Verse; text: VerseTextState }) {
       <div className="sky-joined-head">
         <b className="sky-id">{verse.id}</b> {verse.theme}
       </div>
-      <Words label={`Words of ${verse.id}`}>
+      {/* Another verse starts at its first line. */}
+      <Words key={verse.id} label={`Words of ${verse.id}`}>
         {text.status === 'ready' && <p>{text.text.translation}</p>}
         {text.status === 'loading' && <p className="sky-muted">Loading the translation…</p>}
         {text.status === 'unavailable' && (
@@ -83,6 +85,52 @@ function JoinedVerse({ verse, text }: { verse: Verse; text: VerseTextState }) {
         )}
       </Words>
     </section>
+  );
+}
+
+function Swap({ from, to, onSwap }: { from: string; to: string; onSwap: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+
+  // It goes when the arrow keys reach a kind without a direction. The card
+  // takes the focus then, so that Tab goes on from here.
+  useLayoutEffect(() => {
+    const el = button.current!;
+    return () => {
+      if (document.activeElement === el) el.closest<HTMLElement>('.sky-choice')?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <button
+      ref={button}
+      type="button"
+      className="sky-swap"
+      onClick={onSwap}
+      aria-label={`Swap direction, from ${to} to ${from}`}
+    >
+      Swap
+    </button>
+  );
+}
+
+/**
+ * Between the two verses: which way the line runs, and a button that turns it
+ * around. A plain line where the kind has no direction, or none is picked yet.
+ */
+function Way({ from, to, directional, onSwap }: {
+  from: string;
+  to: string;
+  directional: boolean;
+  onSwap: () => void;
+}) {
+  const Line = directional ? ArrowRight : Minus;
+  return (
+    <div className="sky-way">
+      <Line size={20} aria-hidden="true" />
+      {/* A status, so that a swap is heard as well. */}
+      <span className="sky-heard" role="status">{directional ? `from ${from} to ${to}` : `${from} and ${to}`}</span>
+      {directional && <Swap from={from} to={to} onSwap={onSwap} />}
+    </div>
   );
 }
 
@@ -132,7 +180,7 @@ export function ChoiceCard({ from, to, type, custom, work, canDraw, onType, onSw
   }, [rows]);
 
   return (
-    <section ref={card} className="sky-card sky-choice" role="group" aria-label="The line you are drawing">
+    <section ref={card} className="sky-card sky-choice" tabIndex={-1} role="group" aria-label="The line you are drawing">
       {custom.length > 0 && (
         <div className="sky-custom" role="group" aria-label="Your own kinds of line">
           {custom.map((t) => (
@@ -149,23 +197,15 @@ export function ChoiceCard({ from, to, type, custom, work, canDraw, onType, onSw
           ))}
         </div>
       )}
-      <Pair from={from.id} to={to.id} directional={type?.directional ?? true}>
-        <button
-          type="button"
-          className="sky-link-button"
-          onClick={onSwap}
-          aria-label={`Swap direction, from ${to.id} to ${from.id}`}
-        >
-          Swap
-        </button>
-      </Pair>
       <div className="sky-choice-kind">
         <h2>{type ? type.label : 'How do these two verses speak to each other?'}</h2>
-        <p>{type ? `${type.meaning} ${type.ask}` : 'Pick a kind from the ring.'}</p>
+        <p>{type ? `${type.meaning} ${type.ask(from.id, to.id)}`.trim() : 'Pick a kind from the ring.'}</p>
       </div>
       <div className="sky-joined-pair">
-        <JoinedVerse key={from.id} verse={from} text={first} />
-        <JoinedVerse key={to.id} verse={to} text={second} />
+        {/* No keys: a swap changes the words in place, so its button never moves and keeps the focus. */}
+        <JoinedVerse verse={from} text={first} />
+        <Way from={from.id} to={to.id} directional={type?.directional ?? false} onSwap={onSwap} />
+        <JoinedVerse verse={to} text={second} />
       </div>
       {merge && (
         <p className="sky-merge">

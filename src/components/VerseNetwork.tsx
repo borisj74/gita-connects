@@ -1203,7 +1203,10 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
           }}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          deleteKeyCode={isMobile ? null : ['Delete', 'Backspace']}
+          // Both listen on the whole page. Under the sky they would take Space
+          // from its buttons, and Delete would remove cards out of sight.
+          deleteKeyCode={isMobile || !active ? null : ['Delete', 'Backspace']}
+          panActivationKeyCode={active ? 'Space' : null}
           fitView
           // Never zoom past 100% just to fill the view with one card.
           fitViewOptions={{ padding: 0.2, maxZoom: 1 }}

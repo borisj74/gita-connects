@@ -18,6 +18,25 @@ const SKY_COLORS: Record<string, string> = {
   parallel: '#e2bcbc',
 };
 
+/**
+ * What to ask of two verses, the first and the second, to see whether a kind
+ * fits them. The canvas dialog and the help panel have no verses to name, so
+ * they keep the general questions of the guide.
+ */
+const QUESTIONS: Record<string, (a: string, b: string) => string> = {
+  sequential: (a, b) => `Does ${b} continue what ${a} began?`,
+  thematic: (a, b) => `Are ${a} and ${b} about the same thing?`,
+  progression: (a, b) => `Does ${b} take ${a} further?`,
+  contrast: () => 'Does one show the problem and the other the way beyond it?',
+  goal: (a, b) => `Do ${a} and ${b} lead to the same destination?`,
+  dependency: (a, b) => `Would ${a} make sense without ${b}?`,
+  'question-answer': (a, b) => `Is ${b} the reply to ${a}?`,
+  definition: (a, b) => `Do I need ${a} to understand a word in ${b}?`,
+  illustration: (a, b) => `Is ${a} a picture of the idea in ${b}?`,
+  parallel: (a, b) => `Is ${b} the same point as ${a}, said again?`,
+};
+const noQuestion = () => '';
+
 /** How light a reader's own color must be against the sky. The dimmest built-in is near this. */
 const LEAST_CONTRAST = 6.5;
 
@@ -29,7 +48,8 @@ export interface SkyType {
   rgb: string;
   directional: boolean;
   meaning: string;
-  ask: string;
+  /** The question for a line from verse a to verse b. Empty for a reader's own kinds. */
+  ask: (a: string, b: string) => string;
   isCustom: boolean;
 }
 
@@ -71,15 +91,14 @@ export function lightenForSky(hex: string): string {
 export function skyTypes(types: readonly ConnectionTypeDef[]): SkyType[] {
   return types.map((t) => {
     const color = SKY_COLORS[t.id] ?? lightenForSky(t.color);
-    const guide = CONNECTION_GUIDE[t.id];
     return {
       id: t.id,
       label: t.label,
       color,
       rgb: parse(color).join(','),
       directional: t.directional === true,
-      meaning: guide?.meaning ?? t.description ?? 'A kind of connection you made.',
-      ask: guide?.ask ?? '',
+      meaning: CONNECTION_GUIDE[t.id]?.meaning ?? t.description ?? 'A kind of connection you made.',
+      ask: QUESTIONS[t.id] ?? noQuestion,
       isCustom: t.isCustom === true,
     };
   });
@@ -95,7 +114,7 @@ export function unknownType(id: string, label?: string, hex?: string): SkyType {
     rgb: parse(color).join(','),
     directional: false,
     meaning: '',
-    ask: '',
+    ask: noQuestion,
     isCustom: true,
   };
 }
