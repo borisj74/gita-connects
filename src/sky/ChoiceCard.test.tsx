@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getVerse, verses } from '../data/index.js';
 import { PREDEFINED_CONNECTION_TYPES } from '../connectionTypes.js';
@@ -92,6 +94,117 @@ describe('the card for a new line', () => {
   });
 });
 
+describe('which way the line runs', () => {
+  const own = { id: 'custom-a', label: 'Reminds me of', color: '#3b82f6', isCustom: true };
+  const kinds = skyTypes([...PREDEFINED_CONNECTION_TYPES, own]);
+  const kindOf = (id: string) => kinds.find((t) => t.id === id)!;
+
+  /** The card with a sky around it that swaps the two verses. */
+  function Sky({ type }: { type: SkyType | null }) {
+    const [[from, to], setPair] = useState(['2.34', '16.21']);
+    return (
+      <div className="sky">
+        <ChoiceCard
+          from={getVerse(from)!} to={getVerse(to)!} type={type} custom={[]} work={EMPTY_WORK}
+          canDraw={() => true} onType={nothing} onSwap={() => setPair([to, from])} onDraw={nothing} onCancel={nothing}
+        />
+      </div>
+    );
+  }
+  const swap = () => screen.queryByRole('button', { name: /^Swap direction/ });
+  const heard = () => screen.getByRole('status').textContent;
+  const line = () => document.querySelector('.sky-way svg')!;
+  const question = () => document.querySelector('.sky-choice-kind p')!.textContent;
+  /** The numbers above the boxes, and whose words each box holds. */
+  const verses = () => [
+    [...document.querySelectorAll('.sky-joined .sky-id')].map((b) => b.textContent),
+    [...document.querySelectorAll('.sky-joined-words')].map((w) => w.textContent),
+  ];
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(nothing);
+    serve(['2.34', '16.21']);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['sequential', true], ['thematic', false], ['progression', true], ['contrast', false], ['goal', false],
+    ['dependency', true], ['question-answer', true], ['definition', true], ['illustration', true], ['parallel', false],
+    ['custom-a', false],
+  ] as const)('%s: an arrow and Swap? %s', (id, arrow) => {
+    render(<Sky type={kindOf(id)} />);
+    expect(line().classList.contains('lucide-arrow-right')).toBe(arrow);
+    expect(line().classList.contains('lucide-minus')).toBe(!arrow);
+    expect(swap() !== null).toBe(arrow);
+    expect(heard()).toBe(arrow ? 'from 2.34 to 16.21' : '2.34 and 16.21');
+    expect(line().getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('goes by the direction of the kind, not by its name', () => {
+    render(<Sky type={{ ...kindOf('thematic'), directional: true }} />);
+    expect(swap()).toBeTruthy();
+  });
+
+  it('is a plain line without Swap until a kind is picked, in a place that stays', () => {
+    const { rerender } = render(<Sky type={null} />);
+    const place = line().parentElement!;
+    expect(line().classList.contains('lucide-minus')).toBe(true);
+    expect(swap()).toBeNull();
+    // Between the two verses, for the eye and for a screen reader.
+    expect(place.previousElementSibling!.getAttribute('aria-label')).toBe('Verse 2.34');
+    expect(place.nextElementSibling!.getAttribute('aria-label')).toBe('Verse 16.21');
+    rerender(<Sky type={kindOf('dependency')} />);
+    expect(line().parentElement).toBe(place);
+    // Out of the flow, so it takes no room when it comes.
+    expect(getComputedStyle(swap()!).position).toBe('absolute');
+  });
+
+  it.each(['click', '{Enter}', ' '])('swaps the verses, their numbers and the question, and keeps the focus: %s', async (how) => {
+    render(<Sky type={kindOf('dependency')} />);
+    await screen.findByText('Placeholder for 2.34.');
+    await screen.findByText('Placeholder for 16.21.');
+    const button = swap()!;
+    const left = vi.fn();
+    button.addEventListener('blur', left);
+    const press = async () => {
+      if (how === 'click') await userEvent.click(button);
+      else await userEvent.keyboard(how);
+    };
+    button.focus();
+    expect(button.getAttribute('aria-label')).toBe('Swap direction, from 16.21 to 2.34');
+
+    await press();
+    expect(verses()).toEqual([['16.21', '2.34'], ['Placeholder for 16.21.', 'Placeholder for 2.34.']]);
+    expect(question()).toContain('Would 16.21 make sense without 2.34?');
+    expect(heard()).toBe('from 16.21 to 2.34');
+    expect(button.getAttribute('aria-label')).toBe('Swap direction, from 2.34 to 16.21');
+    expect(document.activeElement).toBe(button);
+    expect(left).not.toHaveBeenCalled();
+
+    await press();
+    expect(verses()[0]).toEqual(['2.34', '16.21']);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('hands its focus to the card when the next kind has no direction', () => {
+    const { rerender } = render(<Sky type={kindOf('dependency')} />);
+    swap()!.focus();
+    rerender(<Sky type={kindOf('goal')} />);
+    expect(document.activeElement).toBe(document.querySelector('.sky-choice'));
+  });
+
+  it('has a press area of 44 by 44', () => {
+    const css = [...document.styleSheets].flatMap((s) => [...s.cssRules]) as CSSStyleRule[];
+    render(<Sky type={kindOf('dependency')} />);
+    const area = css.find((r) => r.selectorText === '.sky-swap::after')?.style;
+    expect([area?.width, area?.height]).toEqual(['44px', '44px']);
+  });
+});
+
 describe('the look of the card', () => {
   const kinds = skyTypes([
     ...PREDEFINED_CONNECTION_TYPES,
@@ -142,7 +255,7 @@ describe('the look of the card', () => {
     for (const kind of kinds) {
       rerender(cardOf(kind));
       expect(place()).toBe(first);
-      expect(place().textContent).toBe(`${kind.meaning} ${kind.ask}`);
+      expect(place().textContent).toBe(`${kind.meaning} ${kind.ask('18.23', '18.14')}`.trim());
     }
   });
 
