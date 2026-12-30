@@ -220,7 +220,7 @@ export class Painter {
    */
   appLines(pick?: Pick): void {
     const { g } = this;
-    const { cam, model, W, H, linkAlpha, linkColor, x, y, theme } = this.sky;
+    const { cam, model, W, H, linkAlpha, linkColor, x, y, lit } = this.sky;
     const { z } = cam.view;
     const width = clamp(0.6 + z * 0.38, 0.7, 1.35);
     const hot = this.sky.hotLink;
@@ -239,7 +239,7 @@ export class Painter {
       }
       const colored = linkColor[n] > 0.5;
       const type = this.sky.typeOf(k.type);
-      const rgb = colored ? type.rgb : theme?.lines[n] ? THEME_LINE : k.figure ? '236,200,168' : '206,196,180';
+      const rgb = colored ? type.rgb : lit?.lines[n] ? THEME_LINE : k.figure ? '236,200,168' : '206,196,180';
       const alpha = a < 0.06 ? Math.round(a * 200) / 200 : Math.round(a * 50) / 50;
       const w = width * (colored ? 1.25 : k.figure ? 1.2 : 1) * (n === hot ? 1.7 : 1);
       const key = `${rgb}|${alpha}|${w}`;
@@ -271,7 +271,7 @@ export class Painter {
   /** The reader's own lines: a pale core inside the color, and a small star at the middle. */
   ownLines(frames: number, pick?: Pick): boolean {
     const { g } = this;
-    const { cam, own, born, calm, focus, selected, kind, theme, pulling } = this.sky;
+    const { cam, own, born, calm, focus, selected, kind, lit, pulling } = this.sky;
     const { z } = cam.view;
     const hot = this.sky.hotOwn;
     let busy = false;
@@ -280,7 +280,7 @@ export class Painter {
       if (pick && !pick(k.i, k.j)) continue;
       const id = k.line.id;
       let a = 1;
-      if (theme) a = theme.stars[k.i] && theme.stars[k.j] ? 1 : 0.35;
+      if (lit) a = lit.stars[k.i] && lit.stars[k.j] ? 1 : 0.35;
       else if (kind !== null && kind !== 'own' && k.type.id !== kind) a = 0.12;
       else if (selected !== null && k.i !== selected && k.j !== selected) a = 0.35;
       else if (pulling) a = 0.4;
@@ -382,7 +382,7 @@ export class Painter {
 
   stars(pick?: (i: number) => boolean): void {
     const { g } = this;
-    const { cam, model, x, y, W, H, alpha, glow, flare, focus, theme } = this.sky;
+    const { cam, model, x, y, W, H, alpha, glow, flare, focus, lit } = this.sky;
     const zk = clamp(cam.view.z ** 0.42, 0.55, 1.7);
     for (let i = 0; i < model.count; i++) {
       if (pick && !pick(i)) continue;
@@ -395,7 +395,7 @@ export class Painter {
       const r = Math.max(1.1, (0.95 + m * 2.7) * zk) * (1 + glow[i] * 0.22);
       const a = alpha[i];
       if (a > 0.12) {
-        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a, theme?.stars[i] ? this.warm : this.light);
+        this.glow(X, Y, r * (3.4 + m * 5) + glow[i] * 15 * zk + flare[i] * 46, (0.2 + m * 0.55 + glow[i] * 0.5 + flare[i]) * a, lit?.stars[i] ? this.warm : this.light);
       }
       // Sized like a star map: gold dots, then four points, then eight for the verses with the most links.
       const o = clamp(a, 0, 1);

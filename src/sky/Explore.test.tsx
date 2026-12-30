@@ -221,20 +221,20 @@ describe('the Explore button', () => {
       act(() => button().focus());
       await user.keyboard('{Enter}');
       const chosen = () => within(panel()!).getAllByRole('tab').map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tabIndex]);
-      expect(chosen()).toEqual([['Connections', 'true', 0], ['Themes', 'false', -1]]);
+      expect(chosen()).toEqual([['Connections', 'true', 0], ['Themes', 'false', -1], ['Words', 'false', -1]]);
       await user.tab({ shift: true });
       expect(document.activeElement).toBe(tab('Connections'));
       expect(engine.lensShown).toBeNull();
 
       await user.keyboard('{ArrowRight}');
       expect(document.activeElement).toBe(tab('Themes'));
-      expect(chosen()).toEqual([['Connections', 'false', -1], ['Themes', 'true', 0]]);
+      expect(chosen()).toEqual([['Connections', 'false', -1], ['Themes', 'true', 0], ['Words', 'false', -1]]);
       expect(within(panel()!).getByRole('tabpanel', { name: 'Themes' })).toBeTruthy();
-      await user.keyboard('{ArrowRight}');
+      await user.keyboard('{ArrowRight}{ArrowRight}');
       expect(document.activeElement).toBe(tab('Connections'));
       await user.keyboard('{End}');
-      expect(document.activeElement).toBe(tab('Themes'));
-      await user.keyboard('{Home}{ArrowLeft}');
+      expect(document.activeElement).toBe(tab('Words'));
+      await user.keyboard('{Home}{ArrowLeft}{ArrowLeft}');
       expect(document.activeElement).toBe(tab('Themes'));
 
       await user.tab();
@@ -269,6 +269,138 @@ describe('the Explore button', () => {
       await user.click(screen.getByRole('button', { name: label }));
       expect([engine.theme?.id, engine.ui.panel, engine.centre]).toEqual([cluster, null, star]);
       expect(document.activeElement).toBe(document.querySelector('canvas'));
+    });
+  });
+
+  describe('with words', () => {
+    const tab = (name: string) => within(panel()!).getByRole('tab', { name });
+    const said = () => document.querySelector('.sky-say')!.textContent;
+    const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Type a Sanskrit word' });
+    const rows = () => [...panel()!.querySelectorAll('.sky-explore-list button')].map((b) => b.getAttribute('aria-label'));
+    const search = () => screen.getByRole<HTMLInputElement>('combobox');
+    const options = () => screen.queryAllByRole('option').map((o) => o.textContent);
+    const openWords = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(button());
+      await user.click(tab('Words'));
+    };
+
+    it('lists the key words, each with its meaning and number of verses', async () => {
+      await openWords(userEvent.setup());
+      expect(rows()).toHaveLength(43);
+      expect(row('buddhi').textContent).toBe('buddhithe understanding that decides48');
+      expect(rows()).toContain('mokṣa, 12 verses');
+    });
+
+    it('lights a word while its row is pointed at, says how it runs, and keeps it with a click', async () => {
+      const user = userEvent.setup();
+      await openWords(user);
+      await user.hover(row('buddhi'));
+      expect(engine.word?.id).toBe('buddhi');
+      expect(meaning()).toBe('buddhi, 48 verses in 14 chapters, most in chapter 2');
+      await user.click(row('buddhi'));
+      expect([panel(), button().textContent, said()]).toEqual([null, 'buddhi', 'buddhi, 48 verses in 14 chapters, most in chapter 2']);
+      await user.click(screen.getByRole('button', { name: 'Clear buddhi and show all verses' }));
+      expect(engine.ui.lens).toBeNull();
+    });
+
+    it('changes only the list while typing, and takes any spelling', async () => {
+      const user = userEvent.setup();
+      await openWords(user);
+      await user.type(field(), 'sh');
+      expect(rows()).toHaveLength(43);
+      await user.type(field(), 'raddha');
+      expect(rows()[0]).toBe('śraddhā, 15 verses');
+      expect(engine.lensShown).toBeNull();
+      await user.keyboard('{Enter}');
+      expect([panel(), engine.word?.id]).toEqual([null, 'śraddhā']);
+    });
+
+    it('offers the words that start with other text, and opens on them again', async () => {
+      const user = userEvent.setup();
+      await openWords(user);
+      await user.type(field(), 'arjuna');
+      expect(rows()).toEqual([expect.stringMatching(/^Words that start with arjuna, \d+ verses$/)]);
+      await user.click(row('Words that start'));
+      expect(said()).toMatch(/^Words that start with arjuna, \d+ verses/);
+      await user.click(button());
+      expect(field().value).toBe('arjuna');
+      expect(row('Words that start').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('says so when no word matches, and leaves the sky as it is', async () => {
+      const user = userEvent.setup();
+      await openWords(user);
+      await user.type(field(), 'xyz');
+      expect([rows(), meaning(), engine.lensShown]).toEqual([[], 'No word in the text starts with xyz.', null]);
+      expect(within(panel()!).getByRole('status').textContent).toBe('No word in the text starts with xyz.');
+      await user.keyboard('{Enter}');
+      expect(panel()).not.toBeNull();
+      await user.keyboard('{Escape}');
+      expect(field().value).toBe('');
+      await user.keyboard('{Escape}');
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(button());
+    });
+
+    it('works from the keyboard, starting in the field', async () => {
+      const user = userEvent.setup();
+      await openWords(user);
+      await user.click(button());
+      act(() => button().focus());
+      await user.keyboard('{Enter}');
+      expect(document.activeElement).toBe(field());
+      await user.keyboard('{ArrowDown}');
+      expect(engine.word?.id).toBe('abhyāsa');
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect([panel(), engine.word?.id]).toEqual([null, 'adharma']);
+    });
+
+    it('is offered first by the search, with the verses below as before', async () => {
+      const user = userEvent.setup();
+      await user.type(search(), 'karma');
+      const shown = options();
+      expect(shown[0]).toBe('Follow karma114 verses');
+      expect(shown).toHaveLength(13);
+      expect(shown.slice(1).every((o) => /^\d+\.\d+/.test(o!))).toBe(true);
+      await user.keyboard('{Enter}');
+      expect([engine.word?.id, document.activeElement]).toEqual(['karma', document.querySelector('canvas')]);
+      await user.type(search(), '2.47');
+      expect(options()[0]).toMatch(/^2\.47/);
+    });
+
+    it('is not offered by the search while a line is joined', async () => {
+      const user = userEvent.setup();
+      act(() => engine.startLink(3));
+      await user.type(search(), 'karma');
+      expect(options()[0]).toMatch(/^\d/);
+    });
+
+    it('marks the word in its verse, only while it is on', async () => {
+      const user = userEvent.setup();
+      const marks = () => [...document.querySelectorAll('.vd-transliteration mark')].map((m) => m.textContent);
+      const fold = () => screen.getByRole('button', { name: /^Transliteration/ });
+      act(() => {
+        engine.setLens({ of: 'word', id: 'buddhi' });
+        engine.openVerse(engine.model.at.get('2.39')!);
+      });
+      expect(marks()).toEqual(['buddhir', 'buddhyā']);
+      await user.click(fold());
+      expect(marks()).toEqual([]);
+      await user.click(fold());
+      act(() => engine.setLens(null));
+      // The panel is as the reader left it: closed there.
+      expect(document.querySelector('.vd-transliteration')).toBeNull();
+      expect(localStorage.getItem('gita-connects-detail-sections')).toBeNull();
+    });
+
+    it('leads from a verse to the one that repeats its words', async () => {
+      const user = userEvent.setup();
+      act(() => engine.openVerse(engine.model.at.get('2.58')!));
+      await user.click(screen.getByRole('button', { name: 'Same words as 2.68' }));
+      expect(engine.selected).toBe(engine.model.at.get('2.68'));
+      expect(screen.getByRole('button', { name: 'Same words as 2.58' })).toBeTruthy();
+      act(() => engine.openVerse(3));
+      expect(screen.queryByRole('button', { name: /^Same words/ })).toBeNull();
     });
   });
 });

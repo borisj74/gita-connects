@@ -176,9 +176,9 @@ export class Names {
 
   /** Everything a layout depends on once the sky is at rest. */
   private reasons(): readonly unknown[] {
-    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, theme } = this.sky;
+    const { cam, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui, centre, caught, taught, groups, lit } = this.sky;
     const { x, y, z, cx, cy } = cam.view;
-    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, theme];
+    return [x, y, z, cx, cy, W, H, arrangement, covers, panels, hotChapter, hoverGroup, pulling, focus, ui.choice, centre, caught, taught, groups, lit];
   }
 
   /**
@@ -300,7 +300,7 @@ export class Names {
   /** Draw the words where they were laid out, or have been carried since. `which` leaves out the held ones, or all others. */
   paint(g: CanvasRenderingContext2D, held: Held | null = null, which: 'held' | 'rest' = 'rest'): void {
     const sky = this.sky;
-    const { cam, x, y, alpha, model, hotChapter, theme } = sky;
+    const { cam, x, y, alpha, model, hotChapter, lit } = sky;
     const wanted = (inHand: boolean) => !held || inHand === (which === 'held');
     const tracks = 'letterSpacing' in g;
     g.textBaseline = 'middle';
@@ -337,8 +337,8 @@ export class Names {
         continue;
       }
       // With a theme on, the names of the chapters it runs through stand out.
-      const inTheme = 'chapter' in t.target && theme?.chapters.has(t.target.chapter);
-      if (theme && !hot) g.globalAlpha = inTheme ? 0.95 : 0.32;
+      const inTheme = 'chapter' in t.target && lit?.chapters.has(t.target.chapter);
+      if (lit && !hot) g.globalAlpha = inTheme ? 0.95 : 0.32;
       else g.globalAlpha = sky.pulling ? 0.28 : sky.selected !== null || sky.lens !== null ? 0.55 : hot ? 1 : 0.86;
       g.fillStyle = hot ? '#fff8ea' : '#f0cfae';
       const { at } = rowsOf(t.rows, t.size);
@@ -926,12 +926,12 @@ export class Names {
 
   /** How many verses the chapter under the hand has, beside its name. */
   private countVerses(g: CanvasRenderingContext2D, taken: Taken): void {
-    const { hotChapter, model, W, H, theme } = this.sky;
+    const { hotChapter, model, W, H, lit } = this.sky;
     this.count = null;
     const tag = this.tags.find((t) => 'chapter' in t.target && t.target.chapter === hotChapter);
     if (hotChapter === null || !tag) return;
     const all = model.chapters[hotChapter].stars.length;
-    const text = theme ? `${theme.chapters.get(hotChapter) ?? 0} of ${all}` : `${all} verses`;
+    const text = lit ? `${lit.chapters.get(hotChapter) ?? 0} of ${all}` : `${all} verses`;
     g.font = `500 13px ${TEXT}`;
     const w = this.width(g, text);
     const [mx, my] = [tag.x + tag.w / 2, tag.y + tag.h / 2];
@@ -951,13 +951,13 @@ export class Names {
    * moves for them. At rest each picks a side, and keeps it while the sky moves.
    */
   private tallyVerses(g: CanvasRenderingContext2D, used: Rect[], taken: Taken, still: boolean): void {
-    const { cam, theme, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
+    const { cam, lit, hotChapter, model, W, H, x: xs, y: ys } = this.sky;
     this.tallies = [];
-    if (theme !== this.talliedFor) {
-      this.talliedFor = theme;
+    if (lit !== this.talliedFor) {
+      this.talliedFor = lit;
       this.tallySides.clear();
     }
-    if (!theme || (!still && !this.tallySides.size)) return;
+    if (!lit || (!still && !this.tallySides.size)) return;
     const first = !this.tallySides.size;
     g.font = `500 ${TALLY}px ${TEXT}`;
     const h = digits(TALLY) + 4;
@@ -975,7 +975,7 @@ export class Names {
     for (const t of this.titles) {
       if (!('chapter' in t.target)) continue;
       const c = t.target.chapter;
-      const n = theme.chapters.get(c);
+      const n = lit.chapters.get(c);
       // A chapter shown by its number alone is too far off for this. The one under the pointer has its own.
       if (!n || c === hotChapter || t.rows[0] === String(c)) continue;
       const text = `${n} of ${model.chapters[c].stars.length}`;

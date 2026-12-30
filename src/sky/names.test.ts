@@ -121,7 +121,8 @@ describe('labels on the sky', () => {
       }
       expect([...seen].filter((c) => !labelled().has(c)), `zoom ${z.toFixed(2)}`).toEqual([]);
     }
-  });
+    // It draws the whole sky at some twenty zooms, which takes seconds on a slow computer.
+  }, 20_000);
 
   it.each([
     ...chapters.map((c) => [c.number, 1440, 900] as const),

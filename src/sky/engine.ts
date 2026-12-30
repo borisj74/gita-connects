@@ -12,7 +12,8 @@ import { newLineId } from './network.js';
 import { skyTypes, unknownType, type SkyType } from './palette.js';
 import { approach, ease, gather, mix, springAll } from './physics.js';
 import type { SkyStore } from './store.js';
-import { themeOf, type SkyTheme } from './themes.js';
+import { themeOf, type SkyLit, type SkyTheme } from './themes.js';
+import { lineWith, runs, wordOf, type Piece, type SkyWord } from './words.js';
 import {
   addLine, arrangeGroup, hasLine, joining, moveChapter, moveStars, putBack, removeGroup, removeLine, setNote,
   type Group, type Offset, type SkyLine,
@@ -38,13 +39,18 @@ export interface SkyChoice {
   type: string | null;
 }
 
-/** The one thing that is lit alone: a kind of line (`own` for the reader's own lines), or a theme. */
-export type Lens = { of: 'kind'; id: string } | { of: 'theme'; id: ClusterId };
+/** The one thing that is lit alone: a kind of line (`own` for the reader's own lines), a theme, or a word. */
+export type Lens = { of: 'kind'; id: string } | { of: 'theme'; id: ClusterId } | { of: 'word'; id: string };
 
 export const sameLens = (a: Lens | null, b: Lens | null): boolean => a?.of === b?.of && a?.id === b?.id;
 
-/** The two halves of the Explore panel. */
-export type ExploreTab = 'kinds' | 'themes';
+/** The verses a theme or a word lights. A kind lights lines instead. */
+export const litOf = (lens: Lens | null): SkyTheme | SkyWord | null =>
+  lens?.of === 'theme' ? themeOf(lens.id) : lens?.of === 'word' ? wordOf(lens.id) : null;
+
+/** The three parts of the Explore panel. */
+export type ExploreTab = 'kinds' | 'themes' | 'words';
+const TAB_OF: Record<Lens['of'], ExploreTab> = { kind: 'kinds', theme: 'themes', word: 'words' };
 
 /** Everything the page around the sky needs to know. */
 export interface SkyUi {
@@ -99,7 +105,7 @@ export interface SkyLayout {
 
 /** Under this width the top bar and the controls are smaller, and the Explore panel opens as a sheet. */
 export const COMPACT = 1100;
-/** Under this width the controls have no room for a name, and the one of a lit theme stands above them. */
+/** Under this width the controls have no room for a name, and the one of a lit theme or word stands above them. */
 const NARROW = 620;
 export const LESSON_VERSE = '2.47';
 
@@ -146,7 +152,7 @@ interface Live {
 }
 
 const NONE: Offset = [0, 0];
-/** How high the name of a lit theme is above the controls of a narrow window, with the gap under it. */
+/** How high the name of a lit theme or word is above the controls of a narrow window, with the gap under it. */
 const THEME_ROW = 62;
 const PINK = '240,183,159';
 /** Further out than this the walkthrough's star is too small to press. */
@@ -167,7 +173,8 @@ function remember(key: string, value = '1') {
 
 function lastTab(): ExploreTab {
   try {
-    return localStorage.getItem(SKY_TAB_KEY) === 'themes' ? 'themes' : 'kinds';
+    const tab = localStorage.getItem(SKY_TAB_KEY);
+    return tab === 'themes' || tab === 'words' ? tab : 'kinds';
   } catch {
     return 'kinds';
   }
@@ -282,8 +289,8 @@ export class SkyEngine {
   private hoverLink: number | null = null;
   private hoverOwn: string | null = null;
   private peek: Lens | null = null;
-  /** The theme the stars and lines were last eased toward. */
-  private easedFor: SkyTheme | null = null;
+  /** What the stars and lines were last eased toward. */
+  private easedFor: SkyLit | null = null;
   /** The star the keyboard is on. */
   private keyAt: number | null = null;
   private tipFor: { star: number; lift: boolean } | { x: number; y: number } | null = null;
@@ -524,10 +531,24 @@ export class SkyEngine {
     return lens?.of === 'kind' ? lens.id : null;
   }
 
-  /** The theme that is lit now. It steps aside while a line is drawn, and has no place in an open constellation. */
+  /** The theme or word lit now. It steps aside while a line is drawn, and has no place in an open constellation. */
+  private get litLens(): Lens | null {
+    return this.focus ? null : (this.peek ?? (this.pulling ? null : this.ui.lens));
+  }
+
+  /** The verses of the theme or word that is lit now. */
+  get lit(): SkyLit | null {
+    return litOf(this.litLens);
+  }
+
   get theme(): SkyTheme | null {
-    const lens = this.peek ?? (this.pulling ? null : this.ui.lens);
-    return lens?.of === 'theme' && !this.focus ? themeOf(lens.id) : null;
+    const lens = this.litLens;
+    return lens?.of === 'theme' ? themeOf(lens.id) : null;
+  }
+
+  get word(): SkyWord | null {
+    const lens = this.litLens;
+    return lens?.of === 'word' ? wordOf(lens.id) : null;
   }
 
   private get pulled(): number | null {
@@ -758,7 +779,7 @@ export class SkyEngine {
     const top = !compact ? 64 : ui.choice ? 8 : 60;
     // The controls, and room for the name of a chapter that ends right above them.
     let bottom = compact ? 82 : 84;
-    if (W < NARROW && ui.lens?.of === 'theme') bottom += THEME_ROW;
+    if (W < NARROW && litOf(ui.lens)) bottom += THEME_ROW;
     let right = 0;
     if (ui.panel) {
       if (layout.sheetHeight) bottom = layout.sheetHeight;
@@ -928,22 +949,25 @@ export class SkyEngine {
     this.set({ tab });
   };
 
-  /** Keep one kind of line or one theme lit, or nothing. */
+  /** Keep one kind of line, one theme or one word lit, or nothing. */
   setLens = (lens: Lens | null): void => {
     this.showExplore(false);
-    if (lens) this.showTab(lens.of === 'theme' ? 'themes' : 'kinds');
-    if (lens?.of === 'theme') return this.keepTheme(lens);
+    this.hideTip();
+    if (lens) this.showTab(TAB_OF[lens.of]);
+    const lit = litOf(lens);
+    if (lit) return this.keepLit(lens!, lit);
     const was = this.ui.lens;
     this.set({ lens, panel: lens !== null && this.ui.panel?.kind === 'verse' ? null : this.ui.panel });
     if (lens !== null && !this.compact && this.cam.view.z > 0.6 && !this.focus) this.whole();
     if (lens) this.say(`${lens.id === 'own' ? 'Your own' : this.typeOf(lens.id).label} lines only`);
-    else this.say(was?.of === 'theme' ? 'All verses' : 'All lines');
+    else this.say(litOf(was) ? 'All verses' : 'All lines');
   };
 
-  /** Keep a theme lit, and clear away whatever would hide it. */
-  private keepTheme(lens: Lens & { of: 'theme' }): void {
+  /** Keep a theme or a word lit, and clear away whatever would hide it. */
+  private keepLit(lens: Lens, lit: SkyTheme | SkyWord): void {
     const { panel, made } = this.ui;
-    const theme = themeOf(lens.id);
+    // Text that no verse has would leave an empty sky.
+    if (!lit.count) return;
     const gathered = this.focus !== null;
     if (gathered) {
       this.focus = null;
@@ -958,12 +982,12 @@ export class SkyEngine {
       panel: this.compact || panel?.kind === 'verse' ? null : panel,
       made: this.compact ? null : made,
     });
-    if (gathered || this.compact || this.cam.view.z > 0.6 || !this.inView(theme)) this.whole();
-    this.say(`${theme.label}, ${plural(theme.count, 'verse')} in ${plural(theme.chapters.size, 'chapter')}`);
+    if (gathered || this.compact || this.cam.view.z > 0.6 || !this.inView(lit)) this.whole();
+    this.say('title' in lit ? runs(lit) : `${lit.label}, ${plural(lit.count, 'verse')} in ${plural(lit.chapters.size, 'chapter')}`);
   }
 
-  /** Whether any verse of a theme is in the free part of the window. */
-  private inView({ stars }: SkyTheme): boolean {
+  /** Whether any of these verses is in the free part of the window. */
+  private inView({ stars }: SkyLit): boolean {
     const { cam } = this;
     const f = this.free();
     return stars.some((has, i) => {
@@ -1042,6 +1066,7 @@ export class SkyEngine {
 
   /** Pick the other verse by tapping it or searching for it. */
   startLink = (from: number): void => {
+    this.hideTip();
     this.set({ linkFrom: from, panel: null, explore: false, made: null, tool: 'connect' });
     this.say(`Choose the verse to join with ${this.model.verses[from].id}`);
   };
@@ -1732,17 +1757,31 @@ export class SkyEngine {
     this.wake();
   }
 
-  private tipText(strong: string, rest: string): void {
+  private tipText(strong: string, rest: string | Piece[]): void {
     const { tip } = this.els;
     if (!tip) return;
     tip.children[0].textContent = strong;
-    tip.children[1].textContent = rest;
+    tip.children[1].replaceChildren(
+      ...(typeof rest === 'string' ? [rest] : rest.map(([text, on]) => {
+        if (!on) return text;
+        const word = document.createElement('mark');
+        word.textContent = text;
+        return word;
+      })),
+    );
     tip.hidden = false;
   }
 
   private tipOn(star: number, lift: boolean): void {
-    this.tipText(this.model.verses[star].id, this.model.verses[star].theme ?? '');
+    const verse = this.model.verses[star];
+    this.tipText(verse.id, this.wordLine(star) ?? verse.theme ?? '');
     this.tipFor = { star, lift };
+  }
+
+  /** With a word on, the line of a lit verse that has it. */
+  private wordLine(star: number): Piece[] | null {
+    const { word } = this;
+    return word?.stars[star] ? lineWith(word, this.model.verses[star]) : null;
   }
 
   private hideTip(): void {
@@ -1848,7 +1887,11 @@ export class SkyEngine {
     if (this.ui.panel?.kind === 'verse') this.closePanel();
     const from = this.ui.linkFrom;
     const shares = from !== null && this.likely(from).has(i) ? `, shares ideas with ${this.model.verses[from].id}` : '';
-    this.say(this.nameOf(i) + shares);
+    const line = this.wordLine(i);
+    // The keyboard rests on a star as the pointer does.
+    if (line) this.tipOn(i, false);
+    else this.hideTip();
+    this.say(this.nameOf(i) + shares + (line ? `, ${line.map(([text]) => text).join('')}` : ''));
     const f = this.free();
     const x = this.cam.sx(this.x[i]);
     const y = this.cam.sy(this.y[i]);
@@ -2022,10 +2065,10 @@ export class SkyEngine {
     if (still) this.under = null;
     if (travelled || shifting || still !== this.wasStill) changed = true;
     this.wasStill = still;
-    const { theme } = this;
-    // With reduced motion a theme is there at once, and gone at once.
-    const pace = calm && theme !== this.easedFor ? Infinity : frames;
-    this.easedFor = theme;
+    const { lit } = this;
+    // With reduced motion a theme or word is there at once, and gone at once.
+    const pace = calm && lit !== this.easedFor ? Infinity : frames;
+    this.easedFor = lit;
     if (this.easeStars(pace, frames)) changed = true;
     if (this.easeLinks(pace)) changed = true;
     if (this.names.step(frames, calm)) changed = true;
@@ -2229,12 +2272,12 @@ export class SkyEngine {
     const centre = this.centre;
     const source = choice ? null : (this.pulled ?? ui.linkFrom);
     const partners = source !== null ? this.likely(source) : null;
-    const { kind, theme } = this;
-    let lit: Set<number> | null = null;
+    const { kind, lit } = this;
+    let tied: Set<number> | null = null;
     if (kind !== null) {
-      lit = new Set();
-      for (const k of this.own) if (kind === 'own' || k.type.id === kind) lit.add(k.i).add(k.j);
-      if (kind !== 'own') for (const k of model.links) if (k.type === kind) lit.add(k.i).add(k.j);
+      tied = new Set();
+      for (const k of this.own) if (kind === 'own' || k.type.id === kind) tied.add(k.i).add(k.j);
+      if (kind !== 'own') for (const k of model.links) if (k.type === kind) tied.add(k.i).add(k.j);
     }
     const lifted = this.lifted?.stars ?? null;
     const caught = this.hold?.caught ?? null;
@@ -2254,25 +2297,25 @@ export class SkyEngine {
         const one = i === choice.from || i === choice.to;
         a = one ? 1 : focus ? a * 0.4 : 0.2;
         b = one ? 1 : 0;
-      } else if (theme) {
-        a = theme.stars[i] ? 1 : 0.2;
-        b = theme.stars[i] ? 0.6 : 0;
+      } else if (lit) {
+        a = lit.stars[i] ? 1 : 0.2;
+        b = lit.stars[i] ? 0.6 : 0;
         if (i === centre) a = b = 1;
       } else if (partners && !focus) {
         const s = partners.get(i);
         a = i === source ? 1 : s ? 0.75 + s * 0.25 : 0.26;
         b = i === source ? 1 : s ? s * 0.95 : 0;
-      } else if (lit && !focus) {
-        a = lit.has(i) ? 1 : 0.2;
-        b = lit.has(i) ? 0.3 : 0;
+      } else if (tied && !focus) {
+        a = tied.has(i) ? 1 : 0.2;
+        b = tied.has(i) ? 0.3 : 0;
       } else if (centre !== null) {
         const joined = this.areJoined(centre, i);
         if (!focus) a = i === centre || joined ? 1 : this.selected !== null ? 0.3 : 0.6;
         if (i === centre) b = 1;
         else if (joined && !focus) b = 0.55;
       }
-      // Under the pointer a chapter's name says how much of it is in the theme. Its stars stay as they are.
-      if (chapter !== null && model.chapterOf[i] === chapter && !focus && !theme) {
+      // Under the pointer a chapter's name says how much of it is lit. Its stars stay as they are.
+      if (chapter !== null && model.chapterOf[i] === chapter && !focus && !lit) {
         a = 1;
         b = Math.max(b, 0.45);
       }
@@ -2326,7 +2369,7 @@ export class SkyEngine {
   private easeLinks(pace: number): boolean {
     const { model, focus, linkAlpha, linkColor, pulling, selected } = this;
     const { z } = this.cam.view;
-    const { kind, theme } = this;
+    const { kind, lit } = this;
     const centre = this.centre;
     const chapter = this.hotChapter;
     const hot = this.hotLink;
@@ -2341,8 +2384,8 @@ export class SkyEngine {
       let c = 0;
       const touches = centre !== null && (k.i === centre || k.j === centre);
       if (focus) a = focus.at.has(k.i) && focus.at.has(k.j) ? 0.35 : 0;
-      else if (theme) {
-        a = theme.lines[n] ? 0.5 : k.figure ? 0.14 : inside ? 0.03 : 0;
+      else if (lit) {
+        a = lit.lines[n] ? 0.5 : k.figure ? 0.14 : inside ? 0.03 : 0;
       } else if (kind !== null) {
         c = k.type === kind ? 1 : 0;
         a = c ? 0.82 : inside ? 0.05 : 0;
@@ -2356,7 +2399,7 @@ export class SkyEngine {
         c = 1;
         a = 0.75;
       }
-      if (chapter !== null && kind === null && !theme && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
+      if (chapter !== null && kind === null && !lit && centre === null && inside && model.chapterOf[k.i] === chapter && !focus) {
         a = k.figure ? 1 : 0.3;
       }
       if (n === hot) a = c = 1;

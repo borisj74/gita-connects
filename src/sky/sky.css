@@ -259,6 +259,21 @@
   background: var(--sky-line);
 }
 
+.sky-search li.is-word {
+  grid-template-columns: 52px 1fr auto;
+}
+
+.sky-search li.is-word .sky-theme-star {
+  justify-self: start;
+  align-self: center;
+}
+
+.sky-search li small {
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .sky-search li.sky-muted {
   display: block;
   cursor: default;
@@ -410,7 +425,7 @@
   background: #fff6e6;
 }
 
-/* ---------- connections and themes, over their button ---------- */
+/* ---------- connections, themes and words, over their button ---------- */
 /* The sky measures this box, so only the card inside it is animated. */
 .sky-explore-panel {
   position: absolute;
@@ -505,7 +520,7 @@
   gap: 10px;
   align-items: center;
   width: 100%;
-  height: 36px;
+  height: var(--row);
   padding: 0 10px;
   border-radius: 8px;
   text-align: left;
@@ -539,8 +554,44 @@
   }
 }
 
+/* A word has its meaning under it. */
+.sky-word-field {
+  flex: none;
+  padding: 10px 10px 4px;
+}
+
+/* As high as the eleven kinds, so neither the tabs nor the field move, however short the list gets. */
+.sky-explore-body:has(.sky-word-field) {
+  flex: 0 1 calc(18px + 11 * var(--row) + var(--about));
+}
+
+.sky .sky-word-field ~ .sky-explore-list button {
+  height: auto;
+  min-height: 52px;
+  padding-block: 7px;
+}
+
+.sky-word-field ~ .sky-explore-about {
+  height: 62px;
+}
+
+.sky-word {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sky-word em {
+  display: block;
+  font-size: 13px;
+  font-style: normal;
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+
 /* As high as the longest text, so the rows never move, and as high on both tabs, so the tabs don't either. */
 .sky-explore-card {
+  --row: 36px;
   --about: 116px;
   --note: 42px;
 }
@@ -567,6 +618,37 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--ink-muted);
+}
+
+/* ---------- the word that is followed, in its verse ---------- */
+.sky mark {
+  background: none;
+  color: #ffdca0;
+  font-weight: 600;
+}
+
+.sky .vd-repeats {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.sky .vd-repeats button {
+  min-height: 32px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--ink-body);
+  text-decoration: underline;
+  text-decoration-color: var(--sky-line-2);
+  text-underline-offset: 4px;
+}
+
+@media (hover: hover) {
+  .sky .vd-repeats button:hover {
+    color: var(--ink-strong);
+    text-decoration-color: currentColor;
+  }
 }
 
 /* ---------- the theme's name in the verse panel ---------- */
@@ -1365,11 +1447,8 @@
     display: grid;
   }
 
-  .sky .sky-explore-list button {
-    height: 44px;
-  }
-
   .sky-explore-card {
+    --row: 44px;
     --about: 78px;
     --note: 24px;
   }

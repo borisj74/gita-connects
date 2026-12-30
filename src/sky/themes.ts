@@ -16,13 +16,13 @@ const ABOUT: Record<ClusterId, string> = {
   'final-liberation': 'How a person gets free of birth and death, and how someone already free lives.',
 };
 
-export interface SkyTheme {
-  id: ClusterId;
+/** Some of the verses, as the sky lights them: those of a theme, or those that use a word. */
+export interface SkyLit {
   label: string;
   about: string;
   /** How many verses it has. */
   count: number;
-  /** For each star, 1 if its verse belongs to the theme. */
+  /** For each star, 1 if its verse is one of them. */
   stars: Uint8Array;
   /** For each of the app's lines, 1 if both its verses do. */
   lines: Uint8Array;
@@ -30,25 +30,33 @@ export interface SkyTheme {
   chapters: ReadonlyMap<number, number>;
 }
 
+export interface SkyTheme extends SkyLit {
+  id: ClusterId;
+}
+
+/** Count a set of stars, and find the lines and chapters that go with it. */
+export function litBy(model: SkyModel, stars: Uint8Array): Omit<SkyLit, 'label' | 'about'> {
+  const chapters = new Map<number, number>();
+  stars.forEach((has, i) => {
+    if (has) chapters.set(model.chapterOf[i], (chapters.get(model.chapterOf[i]) ?? 0) + 1);
+  });
+  return {
+    count: stars.reduce((sum, has) => sum + has, 0),
+    stars,
+    lines: Uint8Array.from(model.links, (k) => stars[k.i] & stars[k.j]),
+    chapters,
+  };
+}
+
 /** Everything about the themes the sky needs while it draws, worked out once. */
 export function buildThemes(model: SkyModel): SkyTheme[] {
-  return CLUSTERS.map(({ id, label }) => {
+  return CLUSTERS.map(({ id, label }) => ({
+    id,
+    label,
+    about: ABOUT[id],
     // The cluster, not the theme's text: some verses have a theme name of their own.
-    const stars = Uint8Array.from(model.verses, (v) => (v.cluster === id ? 1 : 0));
-    const chapters = new Map<number, number>();
-    stars.forEach((has, i) => {
-      if (has) chapters.set(model.chapterOf[i], (chapters.get(model.chapterOf[i]) ?? 0) + 1);
-    });
-    return {
-      id,
-      label,
-      about: ABOUT[id],
-      count: stars.reduce((sum, has) => sum + has, 0),
-      stars,
-      lines: Uint8Array.from(model.links, (k) => stars[k.i] & stars[k.j]),
-      chapters,
-    };
-  });
+    ...litBy(model, Uint8Array.from(model.verses, (v) => (v.cluster === id ? 1 : 0))),
+  }));
 }
 
 /** The eleven themes, in the order of CLUSTERS. */
