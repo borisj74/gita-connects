@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import type { Edge } from 'reactflow';
-import { Copy, FileText, GripVertical, Plus, X } from 'lucide-react';
+import { ChevronDown, Copy, FileText, GripVertical, Plus, X } from 'lucide-react';
 import { getTypeColor, getTypeLabel, type ConnectionTypeDef } from '../connectionTypes.js';
 import { getVerse } from '../data/index.js';
 import { useBottomSheet } from '../hooks/useBottomSheet.js';
@@ -34,6 +34,17 @@ interface StudyPanelProps {
   onCopy: () => void;
   onPdf: () => Promise<void>;
   onClose: () => void;
+  /** A verse dropped here from the chapters. */
+  onDropVerse: (verseId: string, spot: Spot) => void;
+  dropZone?: Ref<StudyDropZone>;
+}
+
+/** The panel as a place to drop a card carried over from the canvas. */
+export interface StudyDropZone {
+  /** The card is at this point of the screen. True when that is on the panel. */
+  over: (x: number, y: number, verseId: string) => boolean;
+  /** Let go. The place it was over, or null when that was none. */
+  drop: () => Spot | null;
 }
 
 type Kind = 'verse' | 'heading';
@@ -42,20 +53,24 @@ interface Held {
   id: string;
 }
 /** Where a dragged row would land: under a heading (null: not placed), before a row (null: last). */
-interface Spot {
+export interface Spot {
   heading: string | null;
   before: string | null;
 }
 
 const LOOSE = '';
+/** How close to the top or bottom a drag starts to scroll the outline, and how fast at most. */
+const SCROLL_ZONE = 56;
+const SCROLL_STEP = 14;
 const themeOf = (id: string) => getVerse(id)?.theme ?? '';
 
 export default function StudyPanel({
   study, verses, edges, connectionTypes, notes, status, isMobile, covered,
-  onEdit, onLinkReason, onShowVerse, onCopy, onPdf, onClose,
+  onEdit, onLinkReason, onShowVerse, onCopy, onPdf, onClose, onDropVerse, dropZone,
 }: StudyPanelProps) {
   const { sheetClassName, sheetStyle, grabberProps, snap, setSnap } = useBottomSheet({ enabled: isMobile, onClose });
   const view = viewOf(study, verses);
+  const panelRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const [said, setSaid] = useState('');
@@ -64,11 +79,42 @@ export default function StudyPanel({
   const press = useRef<{ row: Held; y: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Scroll the outline for as long as a drag is held near its top or bottom.
+  const hold = useRef<{ y: number; look: () => void; frame: number } | null>(null);
+  const holdAt = (y: number, look: () => void) => {
+    if (hold.current) {
+      Object.assign(hold.current, { y, look });
+      return;
+    }
+    const tick = () => {
+      const now = hold.current;
+      const root = scrollRef.current;
+      if (!now || !root) return;
+      const box = root.getBoundingClientRect();
+      const deep = Math.max(box.top + SCROLL_ZONE - now.y, 0) - Math.max(now.y - box.bottom + SCROLL_ZONE, 0);
+      if (deep !== 0) {
+        const was = root.scrollTop;
+        root.scrollTop -= Math.sign(deep) * Math.max(2, Math.min(1, Math.abs(deep) / SCROLL_ZONE) * SCROLL_STEP);
+        if (root.scrollTop !== was) now.look();
+      }
+      now.frame = requestAnimationFrame(tick);
+    };
+    hold.current = { y, look, frame: requestAnimationFrame(tick) };
+  };
+  const release = () => {
+    if (hold.current) cancelAnimationFrame(hold.current.frame);
+    hold.current = null;
+    setDrag(null);
+  };
+  useEffect(() => () => {
+    if (hold.current) cancelAnimationFrame(hold.current.frame);
+  }, []);
+
   // A row that moves to another list is drawn anew there; keep the focus on it.
   const refocus = useRef<string | null>(null);
   useEffect(() => {
     if (!refocus.current) return;
-    scrollRef.current?.querySelector<HTMLElement>(refocus.current)?.focus();
+    scrollRef.current?.querySelector<HTMLElement>(refocus.current)?.focus({ preventScroll: isMobile });
     refocus.current = null;
   });
 
@@ -131,8 +177,27 @@ export default function StudyPanel({
     e.stopPropagation();
   };
 
+  const show = (row: Held, spot: Spot | null) =>
+    setDrag((d) =>
+      d?.row.id === row.id && d.spot?.heading === spot?.heading && d.spot?.before === spot?.before ? d : { row, spot },
+    );
+
   /** The place under the pointer: the nearest list, then the row it is above. */
   const spotAt = (kind: Kind, y: number): Spot | null => {
+    const root = scrollRef.current;
+    if (!root) return null;
+    if (kind === 'heading') {
+      const row = [...root.querySelectorAll('[data-heading]')].find((r) => {
+        const b = r.getBoundingClientRect();
+        return y < b.top + b.height / 2;
+      });
+      return { heading: null, before: row?.getAttribute('data-heading') ?? null };
+    }
+    return spotIn(y, Infinity);
+  };
+
+  /** The place for a verse at this height, in a list no further away than `reach`. */
+  const spotIn = (y: number, reach: number): Spot | null => {
     const root = scrollRef.current;
     if (!root) return null;
     const above = (rows: Element[]) =>
@@ -140,21 +205,76 @@ export default function StudyPanel({
         const b = r.getBoundingClientRect();
         return y < b.top + b.height / 2;
       });
-    if (kind === 'heading') {
-      const row = above([...root.querySelectorAll('[data-heading]')]);
-      return { heading: null, before: row?.getAttribute('data-heading') ?? null };
-    }
     let best: { el: Element; far: number } | null = null;
     for (const el of root.querySelectorAll('[data-list]')) {
-      const b = el.getBoundingClientRect();
+      // Its title counts as part of a list.
+      const b = (el.closest('[data-heading], section') ?? el).getBoundingClientRect();
       const far = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
       if (!best || far < best.far) best = { el, far };
     }
-    if (!best) return null;
+    if (!best || best.far > reach) return null;
     const heading = best.el.getAttribute('data-list') || null;
     // Verses without a place have no order of their own.
     const row = heading === null ? undefined : above([...best.el.querySelectorAll('[data-verse]')]);
     return { heading, before: row?.getAttribute('data-verse') ?? null };
+  };
+
+  // A verse carried in from outside the panel: a card from the canvas, or a row
+  // from the chapters. Unlike a row of the outline, it only lands on a list.
+  const visitor = useRef<{ x: number; y: number; id: string } | null>(null);
+  const visitorSpot = (): Spot | null => {
+    const v = visitor.current;
+    const box = scrollRef.current?.getBoundingClientRect();
+    if (!v || !box || v.y < box.top || v.y > box.bottom) return null;
+    return spotIn(v.y, 8);
+  };
+  const visit = (x: number, y: number, id: string): boolean => {
+    const box = panelRef.current?.getBoundingClientRect();
+    if (covered || isMobile || !box || x < box.left || x > box.right || y < box.top || y > box.bottom) {
+      if (visitor.current) leave();
+      return false;
+    }
+    visitor.current = { x, y, id };
+    const look = () => show({ kind: 'verse', id }, visitorSpot());
+    holdAt(y, look);
+    look();
+    return true;
+  };
+  const leave = () => {
+    visitor.current = null;
+    release();
+  };
+  const land = (id: string): Spot | null => {
+    const spot = visitorSpot();
+    leave();
+    if (spot) setSaid(`${id}: ${spot.heading === null ? 'not placed yet' : `under ${titleOf(spot.heading)}`}`);
+    return spot;
+  };
+  useImperativeHandle(dropZone, () => ({
+    over: visit,
+    drop: () => (visitor.current ? land(visitor.current.id) : null),
+  }));
+
+  // Browsers keep what is being dragged secret until it is dropped, but not its kind.
+  const fromChapters = (e: DragEvent) => e.dataTransfer.types.includes('verseid');
+  const chapterDrag = {
+    onDragOver: (e: DragEvent) => {
+      if (!fromChapters(e)) return;
+      visit(e.clientX, e.clientY, '');
+      if (!visitorSpot()) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>) => {
+      if (visitor.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) leave();
+    },
+    onDrop: (e: DragEvent) => {
+      if (!fromChapters(e)) return;
+      e.preventDefault();
+      const id = e.dataTransfer.getData('verseId');
+      const spot = land(id);
+      if (spot && id) onDropVerse(id, spot);
+    },
   };
 
   const grip = (row: Held, label: string) => ({
@@ -173,14 +293,14 @@ export default function StudyPanel({
     onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
       const p = press.current;
       if (!p || (!drag && Math.abs(e.clientY - p.y) < 5)) return;
-      const box = scrollRef.current?.getBoundingClientRect();
-      if (box && e.clientY < box.top + 40) scrollRef.current!.scrollTop -= 12;
-      if (box && e.clientY > box.bottom - 40) scrollRef.current!.scrollTop += 12;
-      setDrag({ row: p.row, spot: spotAt(p.row.kind, e.clientY) });
+      const y = e.clientY;
+      const look = () => show(p.row, spotAt(p.row.kind, y));
+      holdAt(y, look);
+      look();
     },
     onPointerUp: () => {
       press.current = null;
-      setDrag(null);
+      release();
       const spot = drag?.spot;
       if (!spot || spot.before === row.id) return;
       refocus.current = gripOf(row);
@@ -189,7 +309,7 @@ export default function StudyPanel({
     },
     onPointerCancel: () => {
       press.current = null;
-      setDrag(null);
+      release();
     },
   });
 
@@ -233,6 +353,30 @@ export default function StudyPanel({
               Start from my note
             </button>
           )}
+          {isMobile && view.loose.includes(id) && study.outline.length > 0 && (
+            <span className="study-move">
+              <span aria-hidden="true">
+                Move to…
+                <ChevronDown size={14} />
+              </span>
+              {/* The phone's own list of choices, under a small button */}
+              <select
+                aria-label={`Move ${id} to a heading`}
+                value=""
+                onChange={(e) => {
+                  // On to the next verse without a place, or along with the last one.
+                  const next = view.loose[view.loose.indexOf(id) + 1] ?? view.loose.find((v) => v !== id);
+                  refocus.current = next ? `[data-verse="${next}"] .study-move select` : gripOf({ kind: 'verse', id });
+                  place(id, { heading: e.target.value, before: null });
+                }}
+              >
+                <option value="" disabled>Move to…</option>
+                {study.outline.map((h) => (
+                  <option key={h.id} value={h.id}>{h.title || 'Untitled heading'}</option>
+                ))}
+              </select>
+            </span>
+          )}
         </div>
       </div>
     );
@@ -240,7 +384,8 @@ export default function StudyPanel({
 
   const list = (heading: string | null, ids: readonly string[], empty: string) => (
     <ul className="study-list" data-list={heading ?? LOOSE}>
-      {ids.length === 0 && !dropsAt(heading, null) && <li className="study-empty">{empty}</li>}
+      {ids.length === 0 && dropsAt(heading, null) && dropLine}
+      {ids.length === 0 && <li className="study-empty">{empty}</li>}
       {ids.map((id, i) => (
         <li key={id} data-verse={id}>
           {dropsAt(heading, id) && <div className="study-drop" aria-hidden="true" />}
@@ -262,7 +407,7 @@ export default function StudyPanel({
             ))}
         </li>
       ))}
-      {dropsAt(heading, null) && dropLine}
+      {ids.length > 0 && dropsAt(heading, null) && dropLine}
     </ul>
   );
 
@@ -290,6 +435,8 @@ export default function StudyPanel({
 
   return (
     <aside
+      ref={panelRef}
+      {...chapterDrag}
       className={`verse-detail study-panel ${isMobile ? `mobile-bottom-sheet ${sheetClassName}` : ''} ${covered ? 'is-covered' : ''}`}
       style={isMobile ? sheetStyle : undefined}
       aria-label="Study"
@@ -354,7 +501,11 @@ export default function StudyPanel({
                   <X size={14} />
                 </button>
               </div>
-              {list(heading.id, ids, 'Drag a verse here.')}
+              {list(
+                heading.id,
+                ids,
+                isMobile ? 'Move a verse here.' : 'Drag a verse here, from the canvas or the chapters.',
+              )}
             </div>
           ))}
           {drag?.row.kind === 'heading' && drag.spot?.before === null && <div className="study-drop" aria-hidden="true" />}

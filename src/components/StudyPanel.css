@@ -299,7 +299,9 @@
 
 .study-drop {
   height: 2px;
-  margin: 3px 0;
+  /* Takes no room: if rows moved to make way, the place under the pointer
+     would change again and the line would flicker */
+  margin: -5px 0 3px;
   border-radius: 2px;
   background: var(--accent-terracotta-text);
 }
@@ -350,6 +352,78 @@
 
 .tb-button[aria-pressed='true'] {
   background: var(--beige-200);
+}
+
+/* In a list with gaps, one gap is its own */
+li.study-drop,
+.study-block > .study-drop {
+  margin: -6px 0 -4px;
+}
+
+/* A card from the canvas, while it is over the panel */
+.react-flow__node[data-out] {
+  opacity: 0;
+}
+
+.card-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-popover);
+  pointer-events: none;
+}
+
+.card-ghost .verse-node {
+  box-shadow: var(--shadow-lg);
+}
+
+.card-ghost-count {
+  position: absolute;
+  top: -14px;
+  right: -10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-terracotta-strong);
+  font: 600 18px/24px var(--font-ui);
+  color: var(--surface);
+}
+
+/* Phone: the button is drawn, the list of headings on it is the phone's own */
+.study-move {
+  position: relative;
+  display: inline-flex;
+  margin: 10px 0 0;
+}
+
+.study-link + .study-move {
+  margin-left: 16px;
+}
+
+.study-move > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--beige-300);
+  border-radius: 8px;
+  font: 500 13px/16px var(--font-ui);
+  color: var(--brown-800);
+}
+
+.study-move select {
+  position: absolute;
+  inset: -6px 0;
+  width: 100%;
+  opacity: 0;
+  /* Under 16px, a phone zooms the page when it opens */
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.study-move:focus-within > span {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* Phone: brings the closed sheet back, above "Connect verses" */

@@ -110,16 +110,30 @@ export function moveHeading(s: Study, id: string, before: string | null): Study 
 
 /** Put a verse under a heading, in front of another verse or at the end. No heading: not placed. */
 export function placeVerse(s: Study, verse: string, heading: string | null, before: string | null = null): Study {
-  if (before === verse) return s;
-  return {
-    ...s,
-    outline: s.outline.map((h) => {
-      const verses = h.verses.filter((v) => v !== verse);
-      if (h.id !== heading) return verses.length === h.verses.length ? h : { ...h, verses };
-      const at = before === null ? -1 : verses.indexOf(before);
-      return { ...h, verses: at < 0 ? [...verses, verse] : [...verses.slice(0, at), verse, ...verses.slice(at)] };
-    }),
-  };
+  return placeVerses(s, [verse], heading, before);
+}
+
+/** Several at once, in the order given. The same study comes back when nothing moves. */
+export function placeVerses(
+  s: Study,
+  moving: readonly string[],
+  heading: string | null,
+  before: string | null = null,
+): Study {
+  const target = s.outline.find((h) => h.id === heading)?.verses ?? [];
+  // Dropped in front of one that is moving too: in front of the next that stays.
+  const from = before === null ? -1 : target.indexOf(before);
+  const stop = from < 0 ? undefined : target.slice(from).find((v) => !moving.includes(v));
+  const outline = s.outline.map((h) => {
+    const verses = h.verses.filter((v) => !moving.includes(v));
+    if (h.id === heading) {
+      const at = stop === undefined ? verses.length : verses.indexOf(stop);
+      verses.splice(at, 0, ...moving);
+    }
+    const same = verses.length === h.verses.length && verses.every((v, i) => v === h.verses[i]);
+    return same ? h : { ...h, verses };
+  });
+  return outline.every((h, i) => h === s.outline[i]) ? s : { ...s, outline };
 }
 
 /** Take verses out of the outline. What was written about them stays, in case they return. */

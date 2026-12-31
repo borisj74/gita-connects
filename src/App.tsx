@@ -14,7 +14,7 @@ import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
 import type { SavedNetwork } from './components/SavedNetworksDialog.js';
 import SaveLoadControls, { type SaveLoadControlsRef } from './components/SaveLoadControls.js';
-import StudyPanel from './components/StudyPanel.js';
+import StudyPanel, { type StudyDropZone } from './components/StudyPanel.js';
 import NewStudyDialog from './components/NewStudyDialog.js';
 import OverflowMenu from './components/OverflowMenu.js';
 import ClearCanvasDialog from './components/ClearCanvasDialog.js';
@@ -160,6 +160,7 @@ function App() {
   const openConnectionGuide = useCallback(() => openHelp('kinds'), [openHelp]);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const verseNetworkRef = useRef<VerseNetworkRef>(null);
+  const studyDropZone = useRef<StudyDropZone>(null);
   const openNetwork = useOpenNetwork(verseNetworkRef, setNoteToast);
   // The guided tour: a welcome on the first visit, and a replay from the menu.
   // `run` remounts it so a replay starts clean.
@@ -925,6 +926,7 @@ function App() {
                 onStudyChange={setStudy}
                 onContentChange={openNetwork.changed}
                 networkId={openNetwork.openId}
+                dropZone={studyDropZone}
                 onNewStudy={openNewStudy}
                 showEmptyState={!pendingRestore || study !== null}
                 hideHints={tour !== null}
@@ -964,6 +966,8 @@ function App() {
             onCopy={() => void copyOutline()}
             onPdf={downloadStudyPdf}
             onClose={() => setStudyPanelOpen(false)}
+            onDropVerse={(id, spot) => verseNetworkRef.current?.dropVerse(id, spot)}
+            dropZone={studyDropZone}
           />
         )}
 

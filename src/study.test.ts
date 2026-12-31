@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addHeading, mergeStudies, moveHeading, nameFromQuestion, newStudy, parseStudy, placeVerse, removeHeading,
+  addHeading, mergeStudies, moveHeading, nameFromQuestion, newStudy, parseStudy, placeVerse, placeVerses, removeHeading,
   renameHeading, setConclusion, setQuestion, setReason, viewOf, withoutVerses, type Study,
 } from './study.js';
 
@@ -36,6 +36,23 @@ describe('the outline', () => {
     const removed = withoutVerses(s, new Set(['2.22']));
     expect(lists(removed)).toEqual(['2.13 15.8', '8.6']);
     expect(removed.reasons['2.22'].text).toBe('Old clothes, new clothes.');
+  });
+});
+
+describe('several verses at once', () => {
+  it('land together, in order, and leave their old places', () => {
+    expect(lists(placeVerses(base(), ['2.13', '8.6'], 'a', '15.8'))).toEqual(['2.22 2.13 8.6 15.8', '']);
+    expect(lists(placeVerses(base(), ['2.13', '2.22'], 'b'))).toEqual(['15.8', '8.6 2.13 2.22']);
+    // In front of one that moves too: in front of the next that stays.
+    expect(lists(placeVerses(base(), ['8.6', '2.22'], 'a', '2.22'))).toEqual(['2.13 8.6 2.22 15.8', '']);
+  });
+
+  it('give the same study back when nothing moves', () => {
+    const s = base();
+    expect(placeVerses(s, ['2.22'], 'a', '15.8')).toBe(s);
+    expect(placeVerses(s, ['2.22'], 'a', '2.22')).toBe(s);
+    expect(placeVerses(s, ['15.8'], 'a')).toBe(s);
+    expect(placeVerses(s, ['4.9'], null)).toBe(s);
   });
 });
 
