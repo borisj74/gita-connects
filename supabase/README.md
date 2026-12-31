@@ -12,7 +12,7 @@ the reader's own token and no server code sits in between:
 
 | Table | Holds |
 | --- | --- |
-| `networks` | A saved canvas: name, nodes, edges |
+| `networks` | A saved canvas: name, nodes, edges, and `study` when it is one (question, outline, reasons, conclusion) |
 | `notes` | One personal note per verse |
 | `link_types` | Link types the reader invented |
 | `preferences` | Theme, hidden filters, open detail sections |
@@ -75,6 +75,12 @@ localStorage, so the app stays fast and works offline.
   made offline and pushed hours later must still lose to a newer edit made
   elsewhere, so the server triggers that would have stamped `now()` on every
   upsert were removed (migration 0003).
+- **Studies** live in `networks.study`, added by migration 0006. The app checks
+  for the column on every sign-in. Until the migration has run, everything else
+  syncs and studies stay on the device; they go up on the next visit after it.
+  A network without a study is sent without naming the column, and a merge gives
+  back a study the winning copy does not know about, so an older copy can never
+  erase one. Keys inside `study` that the app does not know are kept as they are.
 - **Signing out** stops the mirror and leaves this device's copy untouched.
 - **Custom link types** merge per type, like notes. **Preferences** are a
   single row, so theme, hidden filters and open panel sections win or lose

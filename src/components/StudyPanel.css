@@ -1,0 +1,475 @@
+/* The study panel. It takes the verse panel's place and shell (VerseDetail.css). */
+
+.live-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brown-900);
+  font-family: var(--font-ui);
+  resize: none;
+  overflow: hidden;
+}
+
+.live-field:hover {
+  border-color: var(--beige-300);
+}
+
+.live-field:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  background: var(--surface);
+}
+
+.live-field::placeholder {
+  color: var(--brown-600);
+  opacity: 1;
+}
+
+.study-panel {
+  display: flex;
+  flex-direction: column;
+  /* Below the toolbar, so Networks and the other tools stay in reach */
+  top: 68px;
+  padding-right: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--beige-300);
+  border-top-left-radius: 12px;
+  font-family: var(--font-ui);
+}
+
+.study-panel.is-covered {
+  visibility: hidden;
+}
+
+/* The canvas makes room, so fitting and centering use what can be seen */
+.app.study-open .network-container {
+  margin-right: var(--detail-width);
+}
+
+/* Menus of the toolbar open over the panel, but an open verse covers both */
+.app.study-on-top .canvas-toolbar {
+  z-index: calc(var(--z-fixed) + 1);
+}
+
+.study-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 12px 24px;
+  border-bottom: 1px solid var(--beige-300);
+}
+
+.study-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--brown-600);
+}
+
+.study-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 20px 24px 32px 32px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brown-400) var(--beige-200);
+}
+
+.live-field.study-question {
+  flex: none;
+  width: calc(100% + 18px);
+  margin: 0 -9px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.study-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.study-block > .vd-label {
+  margin: 0;
+}
+
+.study-section + .study-section {
+  margin-top: 16px;
+}
+
+.study-section.is-held > .study-heading {
+  border-radius: 6px;
+  background: var(--beige-200);
+}
+
+.study-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  margin-left: -26px;
+}
+
+.study-heading .live-field {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.study-grip,
+.study-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--brown-600);
+  cursor: pointer;
+}
+
+.study-grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.study-grip:active {
+  cursor: grabbing;
+}
+
+.study-grip:hover,
+.study-remove:hover {
+  background: var(--beige-200);
+}
+
+.study-grip:focus-visible,
+.study-remove:focus-visible,
+.study-go:focus-visible,
+.study-link:focus-visible,
+.study-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.study-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--beige-400);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--brown-600);
+}
+
+.study-verse {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  margin-left: -26px;
+}
+
+.study-verse .study-grip {
+  margin-top: 6px;
+}
+
+.study-card {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--beige-300);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.study-verse.is-shown .study-card,
+.study-verse.is-held .study-card {
+  border-color: var(--accent-terracotta-text);
+}
+
+.study-verse.is-held .study-card {
+  box-shadow: var(--shadow-md);
+}
+
+.study-go {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  color: var(--brown-700);
+  cursor: pointer;
+}
+
+.study-go b {
+  font-weight: 600;
+  color: var(--accent-terracotta-text);
+}
+
+.study-go:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.study-card .live-field {
+  width: calc(100% + 14px);
+  margin: 4px -7px -4px;
+  padding: 4px 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.study-card .study-link {
+  margin-top: 6px;
+}
+
+.study-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: 500 13px/16px var(--font-ui);
+  color: var(--accent-terracotta-strong);
+  cursor: pointer;
+}
+
+.study-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.study-conn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 12px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.study-conn i {
+  flex: none;
+  align-self: stretch;
+  width: 2px;
+  border-radius: 2px;
+}
+
+.study-conn strong {
+  flex: none;
+  padding-top: 3px;
+  font-weight: 600;
+  color: var(--brown-800);
+}
+
+.study-conn .live-field {
+  padding: 2px 6px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.study-drop {
+  height: 2px;
+  margin: 3px 0;
+  border-radius: 2px;
+  background: var(--accent-terracotta-text);
+}
+
+.live-field.study-conclusion {
+  min-height: 88px;
+  padding: 8px 10px;
+  border-color: var(--beige-300);
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.study-foot {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--beige-300);
+  background: var(--beige-50);
+}
+
+.study-button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--beige-300);
+  border-radius: 8px;
+  background: var(--surface);
+  font: 500 13px/16px var(--font-ui);
+  color: var(--brown-800);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.study-button:hover {
+  background: var(--beige-100);
+}
+
+.study-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.tb-button[aria-pressed='true'] {
+  background: var(--beige-200);
+}
+
+/* Phone: brings the closed sheet back, above "Connect verses" */
+.study-pill {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 72px;
+  z-index: var(--z-fixed);
+  flex: none;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 15px;
+  box-shadow: var(--shadow-md);
+}
+
+/* New study */
+.study-dialog .live-field {
+  min-height: 46px;
+  padding: 10px 12px;
+  border-color: var(--beige-400);
+  background: var(--surface);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.study-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.study-choice legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font: 500 14px/20px var(--font-ui);
+  color: var(--brown-900);
+}
+
+@media (max-width: 768px) {
+  .verse-detail.study-panel.mobile-bottom-sheet {
+    z-index: var(--z-fixed);
+    border-radius: 16px 16px 0 0;
+  }
+
+  .app.study-open .network-container {
+    margin-right: 0;
+    margin-bottom: 42dvh;
+  }
+
+  .study-panel .bottom-sheet-top {
+    padding-top: 12px;
+  }
+
+  .study-panel .bottom-sheet-handle {
+    margin-bottom: 8px;
+  }
+
+  .study-top {
+    padding: 0 16px 12px 20px;
+    border-bottom: 0;
+  }
+
+  .study-scroll {
+    padding: 16px 16px 28px 34px;
+  }
+
+  .study-grip,
+  .study-remove {
+    width: 28px;
+    height: 44px;
+  }
+
+  .study-heading,
+  .study-verse {
+    margin-left: -30px;
+  }
+
+  .study-verse .study-grip {
+    margin-top: 0;
+  }
+
+  /* Under 16px, a phone zooms the page when a field is tapped */
+  .study-panel .live-field {
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .study-heading .live-field {
+    padding-block: 10px;
+  }
+
+  .live-field.study-question {
+    font-size: 20px;
+    line-height: 26px;
+  }
+
+  .study-go {
+    align-items: center;
+    min-height: 32px;
+    font-size: 14px;
+  }
+
+  .study-link {
+    min-height: 44px;
+  }
+
+  .study-foot {
+    padding: 10px 16px;
+  }
+
+  .study-button {
+    height: 44px;
+  }
+
+  /* At its lower height the sheet shows the study itself */
+  .study-panel.is-peek .study-foot {
+    display: none;
+  }
+}

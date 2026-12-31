@@ -7,6 +7,8 @@ interface DeleteNetworkDialogProps {
   name: string;
   verseCount: number;
   linkCount: number;
+  /** It is a study: its writing goes too, also when it is the one open. */
+  isStudy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -18,7 +20,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * delete-link-type confirms: consequence in the title, Cancel focused first,
  * Esc closes and returns focus to the opener, Tab stays inside.
  */
-export default function DeleteNetworkDialog({ name, verseCount, linkCount, onCancel, onConfirm }: DeleteNetworkDialogProps) {
+export default function DeleteNetworkDialog({ name, verseCount, linkCount, isStudy = false, onCancel, onConfirm }: DeleteNetworkDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -73,7 +75,9 @@ export default function DeleteNetworkDialog({ name, verseCount, linkCount, onCan
             </h2>
             <p id="delete-network-desc" className="clear-dialog-desc">
               This removes the saved network with its <strong>{plural(verseCount, 'verse')}</strong> and{' '}
-              <strong>{plural(linkCount, 'link')}</strong>. Whatever is on your canvas stays. This cannot be undone.
+              <strong>{plural(linkCount, 'link')}</strong>
+              {isStudy && ', and everything you wrote in the study'}. Whatever is on your canvas stays. This cannot be
+              undone.
             </p>
           </div>
         </div>

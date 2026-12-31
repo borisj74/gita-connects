@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Pencil, Copy, Trash2, Download, Upload, ChevronDown, Check } from 'lucide-react';
 import type { Node, Edge } from 'reactflow';
+import type { Study } from '../study.js';
 import ScrimHint from './ScrimHint.js';
 import './SavedNetworksDialog.css';
 
@@ -11,6 +12,8 @@ export interface SavedNetwork {
   nodes: Node[];
   edges: Edge[];
   selectedVerseId: string | null;
+  /** Set when the reader made this network a study. */
+  study?: Study;
 }
 
 type SortKey = 'recent' | 'name' | 'size';
@@ -20,7 +23,7 @@ interface SavedNetworksDialogProps {
   /** Id of the network currently on the canvas, if it was saved or loaded. */
   currentId: string | null;
   /** Canvas contents at the moment the dialog opened. */
-  canvas: { nodes: Node[]; edges: Edge[] };
+  canvas: { nodes: Node[]; edges: Edge[]; study?: Study | null };
   onOpen: (network: SavedNetwork) => void;
   onSaveChanges: () => void;
   onSaveAsNew: () => void;
@@ -143,8 +146,10 @@ export default function SavedNetworksDialog({
   }, [onClose]);
 
   const current = currentId ? networks.find((n) => n.id === currentId) : undefined;
-  const changes = current ? describeChanges(current, canvas) : null;
-  const canvasHasContent = canvas.nodes.length > 0;
+  const changes = current && !canvas.study ? describeChanges(current, canvas) : null;
+  const canvasHasContent = canvas.nodes.length > 0 || !!canvas.study;
+  // A study saves by itself, so there is never anything left to save.
+  const selfSaving = !!current && !!canvas.study;
 
   const sorted = useMemo(() => {
     const list = [...networks];
@@ -235,7 +240,9 @@ export default function SavedNetworksDialog({
               </div>
               <div className="saved-current-meta">
                 Open now ·{' '}
-                {current
+                {selfSaving
+                  ? 'a study, saved as you work'
+                  : current
                   ? changes ?? 'no changes since last save'
                   : `${plural(canvas.nodes.length, 'verse')} and ${plural(canvas.edges.length, 'link')} on the canvas`}
               </div>
@@ -243,7 +250,7 @@ export default function SavedNetworksDialog({
             <button type="button" className="saved-btn-secondary" onClick={onSaveAsNew}>
               Save as new
             </button>
-            {current && (
+            {current && !selfSaving && (
               <button type="button" className="saved-btn-primary" onClick={onSaveChanges} disabled={!changes}>
                 Save changes
               </button>
@@ -320,6 +327,7 @@ export default function SavedNetworksDialog({
                         {isCurrent && <span className="saved-row-badge">Open</span>}
                       </span>
                       <span className="saved-row-meta">
+                        {network.study && 'Study · '}
                         {plural(network.nodes.length, 'verse')} · {plural(network.edges.length, 'link')} ·{' '}
                         {savedAgo(network.timestamp)}
                       </span>

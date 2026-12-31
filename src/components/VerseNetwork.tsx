@@ -14,7 +14,7 @@ import ReactFlow, {
   type EdgeTypes,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { X, MousePointer2, Undo2, Redo2, BookOpen, CircleHelp, Link2 } from 'lucide-react';
+import { X, MousePointer2, Undo2, Redo2, BookOpen, CircleHelp, Link2, NotebookPen } from 'lucide-react';
 import { verses, connections } from '../data/index.js';
 import { expandableNeighbors, edgesJoining } from '../neighbors.js';
 import { pickStarterSet } from '../starterSet.js';
@@ -32,6 +32,8 @@ import type { Concept } from '../concepts.js';
 import { getTypeColor, getTypeLabel, isDirectionalType } from '../connectionTypes.js';
 import { buildEdge } from '../buildEdge.js';
 import { writeAutosave } from '../autosave.js';
+import { ourWordsOn, reasonOf, withReason } from '../reasons.js';
+import { withoutVerses, type Study } from '../study.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import './VerseNetwork.css';
 
@@ -51,6 +53,14 @@ interface VerseNetworkProps {
   connectionTypes: ConnectionTypeDef[];
   onAddCustomType: (type: ConnectionTypeDef) => void;
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
+  /** The study on the canvas, or null: it shares the canvas's undo. */
+  onStudyChange?: (study: Study | null) => void;
+  /** Something a saved network holds has changed: a card, a connection or the study. */
+  onContentChange?: () => void;
+  /** The saved network an open study belongs to, for the autosave. */
+  networkId?: string | null;
+  /** Start a study, from the empty canvas. */
+  onNewStudy?: () => void;
   /** Autosave lifecycle: 'saving' while a write is pending, 'saved' after. */
   onAutosaveStatus?: (status: 'saving' | 'saved') => void;
   /** Hide the empty-state card (e.g. while a restore prompt is showing). */
@@ -75,12 +85,20 @@ interface VerseNetworkProps {
 export interface VerseNetworkRef {
   handleAutoArrange: () => void;
   handleClearAll: () => void;
-  getNetworkState: () => { nodes: Node[]; edges: Edge[] };
-  loadNetwork: (nodes: Node[], edges: Edge[]) => void;
+  /** `loading` while a network is on its way onto the canvas. */
+  getNetworkState: () => { nodes: Node[]; edges: Edge[]; study: Study | null; loading: boolean };
+  loadNetwork: (nodes: Node[], edges: Edge[], study?: Study | null) => void;
+  /** Make what is on the canvas a study, or stop it being one. Undo starts over. */
+  setStudy: (study: Study | null) => void;
+  /** Change the study. Typing in one `field` is a single step for undo. */
+  editStudy: (edit: (study: Study) => Study, field?: string) => void;
+  setLinkReason: (edgeId: string, text: string) => void;
   removeEdgesByType?: (typeId: string) => void;
   undo: () => void;
   redo: () => void;
   focusNode: (verseId: string) => void;
+  /** Focus a card and light it up for a moment. */
+  pointOut: (verseId: string) => void;
   /** Render the whole canvas to a PNG data URL, framed to the cards. */
   captureImage: () => Promise<CanvasImage>;
   addVerse: (verseId: string) => void;
@@ -149,6 +167,10 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       connectionTypes,
       onAddCustomType,
       onHistoryChange,
+      onStudyChange,
+      onContentChange,
+      networkId = null,
+      onNewStudy,
       onAutosaveStatus,
       showEmptyState = true,
       hideHints = false,
@@ -167,6 +189,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     const [edges, setEdges, onEdgesChange] = useEdgesState([]);
     const [allEdges, setAllEdges] = useState<Edge[]>([]);
     const [networkVerses, setNetworkVerses] = useState<Set<string>>(new Set());
+    const [study, setStudyState] = useState<Study | null>(null);
     const [pendingConnection, setPendingConnection] = useState<{
       source: string;
       target: string;
@@ -210,13 +233,17 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     const nodesRef = useRef(nodes);
     const allEdgesRef = useRef(allEdges);
     const netRef = useRef(networkVerses);
+    const studyRef = useRef(study);
+    const networkIdRef = useRef(networkId);
     useEffect(() => {
+      studyRef.current = study;
+      networkIdRef.current = networkId;
       nodesRef.current = nodes;
       allEdgesRef.current = allEdges;
       netRef.current = networkVerses;
     });
 
-    type Snapshot = { nodes: Node[]; edges: Edge[]; verses: string[] };
+    type Snapshot = { nodes: Node[]; edges: Edge[]; verses: string[]; study: Study | null };
     const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[] }>({
       past: [],
       future: [],
@@ -229,25 +256,47 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
         nodes: nodesRef.current,
         edges: allEdgesRef.current,
         verses: [...netRef.current],
+        study: studyRef.current,
       }),
       [],
     );
 
+    // The text being typed right now. A run of typing in one place is one step
+    // to undo; a pause starts the next.
+    const typingRef = useRef<{ field: string; at: number } | null>(null);
+
     // Record current state before a mutation so it can be undone.
     const commit = useCallback(() => {
+      typingRef.current = null;
       const h = historyRef.current;
       h.past.push(snapshot());
-      if (h.past.length > 50) h.past.shift();
+      if (h.past.length > 100) h.past.shift();
       h.future = [];
       setCanUndo(true);
       setCanRedo(false);
     }, [snapshot]);
+
+    const commitTyping = useCallback((field: string) => {
+      const t = typingRef.current;
+      const now = Date.now();
+      if (t?.field !== field || now - t.at > 1500) commit();
+      typingRef.current = { field, at: now };
+    }, [commit]);
+
+    const forgetHistory = useCallback(() => {
+      typingRef.current = null;
+      historyRef.current = { past: [], future: [] };
+      setCanUndo(false);
+      setCanRedo(false);
+    }, []);
 
     const restore = useCallback(
       (snap: Snapshot) => {
         setNodes(snap.nodes);
         setAllEdges(snap.edges);
         setNetworkVerses(new Set(snap.verses));
+        setStudyState(snap.study);
+        typingRef.current = null;
       },
       [setNodes, setAllEdges],
     );
@@ -279,6 +328,20 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     }, [allEdges, onNetworkEdgesChange]);
 
     useEffect(() => {
+      onStudyChange?.(study);
+    }, [study, onStudyChange]);
+
+    // Cards get new objects whenever something is hovered or selected; only
+    // which ones there are, and where, counts as a change.
+    const cardsKey = useMemo(
+      () => nodes.map((n) => `${n.id}:${Math.round(n.position.x)},${Math.round(n.position.y)}`).join('|'),
+      [nodes],
+    );
+    useEffect(() => {
+      onContentChange?.();
+    }, [cardsKey, allEdges, study, onContentChange]);
+
+    useEffect(() => {
       onHistoryChange?.(canUndo, canRedo);
     }, [canUndo, canRedo, onHistoryChange]);
 
@@ -289,15 +352,20 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     const hadContent = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-      if (nodes.length === 0 && !hadContent.current) return;
+      if (nodes.length === 0 && !study && !hadContent.current) return;
       hadContent.current = true;
       onAutosaveStatus?.('saving');
       const t = setTimeout(() => {
-        writeAutosave(nodesRef.current, allEdgesRef.current);
+        const id = networkIdRef.current;
+        writeAutosave(
+          nodesRef.current,
+          allEdgesRef.current,
+          studyRef.current && id ? { study: studyRef.current, networkId: id } : undefined,
+        );
         onAutosaveStatus?.('saved');
       }, 800);
       return () => clearTimeout(t);
-    }, [nodes, allEdges, onAutosaveStatus]);
+    }, [nodes, allEdges, study, networkId, onAutosaveStatus]);
 
     useEffect(() => {
       if (!active) return;
@@ -552,6 +620,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
         updated.delete(verseId);
         return updated;
       });
+      setStudyState((s) => s && withoutVerses(s, new Set([verseId])));
       if (selectedVerseId === verseId) {
         onVerseSelect('');
       }
@@ -571,7 +640,9 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     commit();
     setNodes([]);
     setAllEdges([]);
+    const gone = new Set(netRef.current);
     setNetworkVerses(new Set());
+    setStudyState((s) => s && withoutVerses(s, gone));
     onVerseSelect('');
   }, [setNodes, setAllEdges, onVerseSelect, commit]);
 
@@ -891,6 +962,23 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     );
   }, [commit, connectionTypes, onEdgesRemoved]);
 
+  const setLinkReason = useCallback((edgeId: string, text: string) => {
+    commitTyping(`link:${edgeId}`);
+    setAllEdges((eds) => eds.map((e) => (e.id === edgeId ? withReason(e, text) : e)));
+  }, [commitTyping]);
+
+  const editStudy = useCallback((edit: (study: Study) => Study, field?: string) => {
+    if (!studyRef.current) return;
+    if (field) commitTyping(field);
+    else commit();
+    setStudyState((s) => s && edit(s));
+  }, [commit, commitTyping]);
+
+  const setStudy = useCallback((next: Study | null) => {
+    forgetHistory();
+    setStudyState(next);
+  }, [forgetHistory]);
+
   const handleDeleteEdge = useCallback((edgeId: string) => removeEdges([edgeId]), [removeEdges]);
 
   const filteredEdges = useMemo(() => {
@@ -937,6 +1025,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
           parallelIndex: 0,
           parallelTotal: 1,
           onDelete: handleDeleteEdge,
+          onReason: setLinkReason,
           drawDelay: drawingIn?.get(pairKey(edge.source, edge.target)),
           // The selected verse's own lines come alive: beads travel along
           // directional ones, the rest breathe.
@@ -946,7 +1035,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
         },
       };
     });
-  }, [allEdges, activeFilters, connectionTypes, handleDeleteEdge, selectedVerseId, networkVerses, drawingIn]);
+  }, [allEdges, activeFilters, connectionTypes, handleDeleteEdge, setLinkReason, selectedVerseId, networkVerses, drawingIn]);
 
   useEffect(() => {
     setEdges(filteredEdges);
@@ -1008,17 +1097,27 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     });
   }, [selectedVerseId, networkVerses, allEdges, setNodes, conceptFilter, onConceptSelect, noteVerseIds, onOpenNote, justConnected, connectTarget, shakeId, connectingFrom, tapFrom, pickingSource, tapping, toggleTapFrom, tapCard, onVerseSelect, isMobile]);
 
+  /** Counts loads; 0 when none is under way. A newer load replaces an older one. */
+  const loadingRef = useRef(0);
+  const loadsRef = useRef(0);
   const getNetworkState = useCallback(() => {
-    return { nodes, edges: allEdges };
-  }, [nodes, allEdges]);
+    return { nodes, edges: allEdges, study, loading: loadingRef.current !== 0 };
+  }, [nodes, allEdges, study]);
 
-  const loadNetwork = useCallback((loadedNodes: Node[], loadedEdges: Edge[]) => {
+  const loadNetwork = useCallback((loadedNodes: Node[], loadedEdges: Edge[], loadedStudy: Study | null = null) => {
+    // Undo must not carry one network's cards into a study that saves by itself.
+    if (loadedStudy || studyRef.current) forgetHistory();
+    const load = ++loadsRef.current;
+    loadingRef.current = load;
+    setStudyState(null);
     setNodes([]);
     setAllEdges([]);
     setNetworkVerses(new Set());
     onVerseSelect('');
 
     setTimeout(() => {
+      if (loadingRef.current !== load) return;
+      loadingRef.current = 0;
       // Saved nodes went through JSON.stringify, which dropped the data
       // callbacks — rebuild them (and re-resolve the verse) on hydrate.
       // Skip ids that no longer exist in the dataset.
@@ -1041,12 +1140,13 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       setNodes(hydrated);
       setAllEdges(loadedEdges.filter((e) => verseIds.has(e.source) && verseIds.has(e.target)));
       setNetworkVerses(verseIds);
+      setStudyState(loadedStudy);
 
       setTimeout(() => {
         fitView({ duration: 400, padding: 0.2, maxZoom: 1 });
       }, 100);
     }, 50);
-  }, [setNodes, setAllEdges, onVerseSelect, handleRemoveNode, fitView]);
+  }, [setNodes, setAllEdges, onVerseSelect, handleRemoveNode, fitView, forgetHistory]);
 
   // Pan + zoom the canvas to a node when it exists in the network.
   const focusNode = useCallback(
@@ -1061,6 +1161,20 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       });
     },
     [setCenter],
+  );
+
+  /** Bring a card into view and light its edge up for a moment. */
+  const pointOut = useCallback(
+    (verseId: string) => {
+      focusNode(verseId);
+      containerRef.current
+        ?.querySelector(`.react-flow__node[data-id="${verseId}"] .verse-node`)
+        ?.animate?.(
+          [{ boxShadow: '0 0 0 4px var(--terracotta-400)' }, { boxShadow: '0 0 0 4px transparent' }],
+          { duration: 1800, easing: 'ease-in' },
+        );
+    },
+    [focusNode],
   );
 
   // Keyboard on a focused card (App 24): Enter opens it, Delete removes it,
@@ -1139,13 +1253,13 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
         from: edge.source,
         to: edge.target,
         type: typeId,
-        description: (edge.data?.description as string | undefined) ?? '',
+        description: ourWordsOn(edge) || reasonOf(edge),
         strength: (edge.data?.strength as number | undefined) ?? 5,
       },
       connectionTypes,
     );
     // Keep the id so the reader's link stays the same link, just retyped.
-    setAllEdges((eds) => eds.map((e) => (e.id === edgeId ? { ...retyped, id: edgeId } : e)));
+    setAllEdges((eds) => eds.map((e) => (e.id === edgeId ? { ...retyped, id: edgeId, data: { ...edge.data, ...retyped.data } } : e)));
     drawIn([edge]);
   }, [commit, connectionTypes, drawIn]);
 
@@ -1160,10 +1274,14 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     handleClearAll,
     getNetworkState,
     loadNetwork,
+    setStudy,
+    editStudy,
+    setLinkReason,
     removeEdgesByType,
     undo,
     redo,
     focusNode,
+    pointOut,
     captureImage,
     addVerse,
     addStarterSet: handleAddStarterSet,
@@ -1316,9 +1434,13 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
 
       {nodes.length === 0 && showEmptyState && (
         <div className="network-empty-state">
-          <h2 className="network-empty-state-title">Start Your Journey</h2>
+          <h2 className="network-empty-state-title">{study ? 'Collect your verses' : 'Start Your Journey'}</h2>
           <p className="network-empty-state-description">
-            {sidebarOpen && !isMobile
+            {study
+              ? sidebarOpen && !isMobile
+                ? 'Drag a verse card from the chapters on the left. It lands in your study under “Not placed yet”.'
+                : 'Open Chapters and add a verse. It lands in your study under “Not placed yet”.'
+              : sidebarOpen && !isMobile
               ? 'Drag a verse card from the chapters on the left, or seed the canvas with a set of connected teachings.'
               : 'Open Chapters to browse all 18 chapters, or seed the canvas with a set of connected teachings.'}
           </p>
@@ -1342,6 +1464,12 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
                   Add random verse
                 </button>
               </>
+            )}
+            {!study && onNewStudy && (
+              <button type="button" className="starter-button" onClick={onNewStudy}>
+                <NotebookPen size={16} aria-hidden="true" />
+                New study
+              </button>
             )}
           </div>
         </div>

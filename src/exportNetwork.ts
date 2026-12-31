@@ -13,6 +13,8 @@ import { getRectOfNodes, getTransformForBounds, type Node, type Edge } from 'rea
 import { verses, chapters } from './data/index.js';
 import { getTypeLabel, type ConnectionTypeDef } from './connectionTypes.js';
 import { getNotes } from './notes.js';
+import { pdfText } from './pdfText.js';
+import { ourWordsOn, reasonOf } from './reasons.js';
 
 export interface CanvasImage {
   dataUrl: string;
@@ -105,15 +107,27 @@ export async function buildPdf(opts: PdfOptions): Promise<Blob> {
   const ink = [58, 53, 48] as const;
   const muted = [116, 98, 79] as const;
 
-  // Page 1: title + picture
-  doc.setFont('helvetica', 'bold').setFontSize(20).setTextColor(...ink);
-  doc.text(opts.title, margin, margin + 8);
-  doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(...muted);
   const ids = opts.nodes.map((n) => n.id);
-  doc.text(
+  const notes = opts.includeNotes ? getNotes() : {};
+  // Every word that may be printed, so the font has all its letters.
+  const here = ids.flatMap((id) => verses.find((v) => v.id === id) ?? []);
+  const words = await pdfText(
+    doc,
+    JSON.stringify([
+      opts.title, opts.connectionTypes, chapters, here.map((v) => [v.theme, v.concepts, v.summary]),
+      ids.map((id) => notes[id]?.text), opts.edges.map((e) => [e.label, e.data]),
+    ]),
+  );
+
+  // Page 1: title + picture
+  doc.setTextColor(...ink);
+  words.line(opts.title, margin, margin + 8, 20, true);
+  doc.setTextColor(...muted);
+  words.line(
     `${ids.length} verse${ids.length === 1 ? '' : 's'} · ${opts.edges.length} link${opts.edges.length === 1 ? '' : 's'} · Gita Connects · ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`,
     margin,
     margin + 26,
+    10,
   );
   const top = margin + 44;
   const maxW = pageW - margin * 2;
@@ -135,29 +149,27 @@ export async function buildPdf(opts: PdfOptions): Promise<Blob> {
   };
   const heading = (text: string) => {
     ensure(30);
-    doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(...ink);
-    doc.text(text, margin, y);
+    doc.setTextColor(...ink);
+    words.line(text, margin, y, 13, true);
     y += 20;
   };
   const para = (text: string, size = 10, color: readonly [number, number, number] = ink, indent = 0) => {
-    doc.setFont('helvetica', 'normal').setFontSize(size).setTextColor(...color);
-    const lines = doc.splitTextToSize(text, maxW - indent) as string[];
-    lines.forEach((line) => {
+    words.wrap(text, maxW - indent, size).forEach((line) => {
       ensure(lineH);
-      doc.text(line, margin + indent, y);
+      doc.setTextColor(...color);
+      words.line(line, margin + indent, y, size);
       y += lineH;
     });
   };
 
-  const notes = opts.includeNotes ? getNotes() : {};
   heading('Verses');
   [...ids].sort(byScripture).forEach((id) => {
     const v = verses.find((x) => x.id === id);
     if (!v) return;
     const ch = chapters.find((c) => c.number === v.chapter);
     ensure(lineH * 3);
-    doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...ink);
-    doc.text(`${id}  ${v.theme ?? ''}`, margin, y);
+    doc.setTextColor(...ink);
+    words.line(`${id}  ${v.theme ?? ''}`, margin, y, 11, true);
     y += lineH;
     para(`Chapter ${v.chapter}${ch ? ` · ${ch.title}` : ''}${v.concepts.length ? ` · ${v.concepts.join(', ')}` : ''}`, 9, muted);
     if (v.summary) para(strip(v.summary), 10, ink);
@@ -172,15 +184,17 @@ export async function buildPdf(opts: PdfOptions): Promise<Blob> {
     opts.edges.forEach((e) => {
       const typeId = (e.data?.typeId as string | undefined) ?? (e.label as string | undefined) ?? '';
       const label = getTypeLabel(opts.connectionTypes, typeId) || typeId;
-      const desc = (e.data?.description as string | undefined) ?? '';
-      para(`${e.source} → ${e.target}   ${label}${desc ? ` — ${desc}` : ''}`, 10);
+      const ours = ourWordsOn(e);
+      const reason = reasonOf(e);
+      para(`${e.source} → ${e.target}   ${label}${ours ? ` — ${ours}` : ''}`, 10);
+      if (reason) para(`My reason: ${reason}`, 10, [101, 113, 88]);
     });
   }
 
   ensure(lineH * 2);
   y = pageH - margin + 10;
-  doc.setFontSize(8).setTextColor(...muted);
-  doc.text('Verse text is not included.', margin, y);
+  doc.setTextColor(...muted);
+  words.line('Verse text is not included.', margin, y, 8);
 
   return doc.output('blob');
 }

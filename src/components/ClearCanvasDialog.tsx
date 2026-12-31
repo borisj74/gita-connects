@@ -6,6 +6,8 @@ import './ClearCanvasDialog.css';
 interface ClearCanvasDialogProps {
   verseCount: number;
   linkCount: number;
+  /** A study is open: it saves by itself, so the cards leave it too. */
+  isStudy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
   onSaveFirst: () => void;
@@ -21,6 +23,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export default function ClearCanvasDialog({
   verseCount,
   linkCount,
+  isStudy = false,
   onCancel,
   onConfirm,
   onSaveFirst,
@@ -80,16 +83,20 @@ export default function ClearCanvasDialog({
             <h2 id="clear-dialog-title" className="clear-dialog-title">Clear the canvas?</h2>
             <p id="clear-dialog-desc" className="clear-dialog-desc">
               This removes <strong>{plural(verseCount, 'verse')}</strong> and{' '}
-              <strong>{plural(linkCount, 'link')}</strong> from the canvas. Your saved networks are
-              not affected, and you can undo this.
+              <strong>{plural(linkCount, 'link')}</strong> from{' '}
+              {isStudy
+                ? 'this study. Your question, headings and conclusion stay, and you can undo this.'
+                : 'the canvas. Your saved networks are not affected, and you can undo this.'}
             </p>
           </div>
         </div>
         <div className="clear-dialog-footer">
-          <button type="button" className="clear-dialog-save" onClick={onSaveFirst}>
-            <Save size={15} />
-            Save it first
-          </button>
+          {!isStudy && (
+            <button type="button" className="clear-dialog-save" onClick={onSaveFirst}>
+              <Save size={15} />
+              Save it first
+            </button>
+          )}
           <div className="clear-dialog-actions">
             <button ref={cancelRef} type="button" className="clear-dialog-cancel" onClick={onCancel}>
               Cancel

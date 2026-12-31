@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X, Plus, ChevronDown, CircleHelp, ArrowLeftRight } from 'lucide-react';
 import type { ConnectionTypeDef } from '../connectionTypes.js';
 import { makeCustomTypeId, CUSTOM_TYPE_COLORS } from '../connectionTypes.js';
+import { LINK_REASON_MAX } from '../reasons.js';
 import { CONNECTION_GUIDE } from '../connectionGuide.js';
 import './ConnectionDialog.css';
 
@@ -73,7 +74,7 @@ export default function ConnectionDialog({
       };
       onConfirm({
         typeId: newType.id,
-        description: description.trim() || `${newType.label} connection`,
+        description: description.trim(),
         strength,
         newType,
       });
@@ -86,7 +87,7 @@ export default function ConnectionDialog({
     }
     onConfirm({
       typeId: selectedTypeId,
-      description: description.trim() || 'User-created connection',
+      description: description.trim(),
       strength,
     });
   };
@@ -208,14 +209,15 @@ export default function ConnectionDialog({
 
           {showDetails && (
             <>
-              <label className="dialog-label">Description</label>
+              <label className="dialog-label" htmlFor="connection-reason">My reason</label>
               <input
                 type="text"
                 className="dialog-input"
-                placeholder="What does this connection represent?"
+                id="connection-reason"
+                placeholder="Why are these connected?"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                maxLength={140}
+                maxLength={LINK_REASON_MAX}
               />
 
               <label className="dialog-label">
