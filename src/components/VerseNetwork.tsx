@@ -37,7 +37,7 @@ import { getTypeColor, getTypeLabel, isDirectionalType } from '../connectionType
 import { buildEdge } from '../buildEdge.js';
 import { writeAutosave } from '../autosave.js';
 import { ourWordsOn, reasonOf, withReason } from '../reasons.js';
-import { placeVerses, withoutVerses, type Study } from '../study.js';
+import { placeVerses, withoutReason, withoutVerses, type Study } from '../study.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import './VerseNetwork.css';
 
@@ -61,6 +61,8 @@ interface VerseNetworkProps {
   onStudyChange?: (study: Study | null) => void;
   /** Something a saved network holds has changed: a card, a connection or the study. */
   onContentChange?: () => void;
+  /** Something was done or undone, so an offer to undo what came before it is out of date. */
+  onHistoryMove?: () => void;
   /** The saved network an open study belongs to, for the autosave. */
   networkId?: string | null;
   /** The study panel, while it is open: cards can be dropped on it. */
@@ -101,6 +103,8 @@ export interface VerseNetworkRef {
   setLinkReason: (edgeId: string, text: string) => void;
   /** Give a verse a place in the study, and a card on the canvas if it has none. */
   dropVerse: (verseId: string, spot: Spot) => void;
+  /** Remove a verse with its reason, its card and its lines. */
+  removeFromStudy: (verseId: string) => void;
   removeEdgesByType?: (typeId: string) => void;
   undo: () => void;
   redo: () => void;
@@ -165,6 +169,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       onHistoryChange,
       onStudyChange,
       onContentChange,
+      onHistoryMove,
       networkId = null,
       dropZone,
       onNewStudy,
@@ -272,7 +277,8 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       h.future = [];
       setCanUndo(true);
       setCanRedo(false);
-    }, [snapshot]);
+      onHistoryMove?.();
+    }, [snapshot, onHistoryMove]);
 
     const commitTyping = useCallback((field: string) => {
       const t = typingRef.current;
@@ -306,7 +312,8 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       restore(h.past.pop()!);
       setCanUndo(h.past.length > 0);
       setCanRedo(true);
-    }, [snapshot, restore]);
+      onHistoryMove?.();
+    }, [snapshot, restore, onHistoryMove]);
 
     const redo = useCallback(() => {
       const h = historyRef.current;
@@ -315,7 +322,8 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
       restore(h.future.pop()!);
       setCanRedo(h.future.length > 0);
       setCanUndo(true);
-    }, [snapshot, restore]);
+      onHistoryMove?.();
+    }, [snapshot, restore, onHistoryMove]);
 
     useEffect(() => {
       onNetworkVersesChange(networkVerses);
@@ -625,6 +633,14 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     },
     [selectedVerseId, onVerseSelect, setNodes, setAllEdges, commit],
   );
+
+  // Off the canvas a verse keeps its reason, in case it comes back. Removed
+  // from the study, it takes the reason with it. One undo brings back both.
+  const removeFromStudy = useCallback((verseId: string) => {
+    if (!netRef.current.has(verseId)) return;
+    handleRemoveNode(verseId);
+    setStudyState((s) => s && withoutReason(s, verseId));
+  }, [handleRemoveNode]);
 
   const handleNodesDelete = useCallback(
     (deleted: Node[]) => {
@@ -1400,6 +1416,7 @@ const VerseNetwork = forwardRef<VerseNetworkRef, VerseNetworkProps>(
     editStudy,
     setLinkReason,
     dropVerse,
+    removeFromStudy,
     removeEdgesByType,
     undo,
     redo,

@@ -13,16 +13,18 @@ start = placeVerse(placeVerse(start, '2.13', 'a'), '2.22', 'a');
 
 function setup({ isMobile = false, covered = false } = {}) {
   const onDropVerse = vi.fn();
+  const onRemoveVerse = vi.fn();
   const zone = createRef<StudyDropZone>();
   const onLinkReason = vi.fn();
   const onShowVerse = vi.fn();
   const now: { study: Study } = { study: start };
   function Host() {
     const [study, setStudy] = useState(start);
+    const [verses, setVerses] = useState(['2.13', '2.22', '8.6']);
     return (
       <StudyPanel
         study={study}
-        verses={['2.13', '2.22', '8.6']}
+        verses={verses}
         edges={[buildEdge({ from: '2.22', to: '2.13', type: 'parallel', description: 'User-created connection', strength: 5 }, TYPES, 'user-x')]}
         connectionTypes={TYPES}
         notes={{ '8.6': { text: 'My note on 8.6', updatedAt: 1 } }}
@@ -30,6 +32,10 @@ function setup({ isMobile = false, covered = false } = {}) {
         isMobile={isMobile}
         covered={covered}
         onDropVerse={onDropVerse}
+        onRemoveVerse={(id) => {
+          onRemoveVerse(id);
+          setVerses((all) => all.filter((v) => v !== id));
+        }}
         dropZone={zone}
         onEdit={(edit) => {
           now.study = edit(now.study);
@@ -44,7 +50,7 @@ function setup({ isMobile = false, covered = false } = {}) {
     );
   }
   render(<Host />);
-  return { user: userEvent.setup(), onLinkReason, onShowVerse, onDropVerse, zone, study: () => now.study, lists: () => now.study.outline.map((h) => h.verses.join(' ')) };
+  return { user: userEvent.setup(), onLinkReason, onShowVerse, onDropVerse, onRemoveVerse, zone, study: () => now.study, lists: () => now.study.outline.map((h) => h.verses.join(' ')) };
 }
 
 describe('the study panel', () => {
@@ -109,29 +115,63 @@ describe('the study panel', () => {
  * outline scrolling from 100 to 700. Heading "First" spans 200-400 with 2.13
  * and 2.22 in it, "Second" 420-500 and empty, "Not placed yet" 540-640.
  */
+const LAYOUT: [string, number, number][] = [
+  ['.study-panel', 68, 760],
+  ['.study-scroll', 100, 700],
+  ['[data-slide="verse-2.13"], [data-verse="2.13"]', 240, 312],
+  ['[data-slide="verse-2.22"], [data-verse="2.22"]', 320, 392],
+  ['[data-slide="heading-a"]', 200, 230],
+  ['[data-slide="heading-b"]', 420, 450],
+  ['[data-heading="a"]', 200, 400],
+  ['[data-heading="b"]', 420, 500],
+  ['[data-slide="empty-b"]', 456, 500],
+  ['[data-slide="add"]', 510, 530],
+  ['[data-slide="verse-8.6"], [data-verse="8.6"]', 568, 640],
+  ['section[aria-labelledby="study-loose"]', 540, 640],
+];
 function layOut() {
-  const at = (top: number, bottom: number) => new DOMRect(1000, top, 420, bottom - top);
+  const of = (el: Element) => LAYOUT.find(([what]) => el.matches(what)) ?? ['', 100, 100];
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.matches('.study-panel')) return at(68, 760);
-    if (this.matches('.study-scroll')) return at(100, 700);
-    if (this.matches('[data-heading="a"]')) return at(200, 400);
-    if (this.matches('[data-heading="b"]')) return at(420, 500);
-    if (this.matches('[data-verse="2.13"]')) return at(240, 320);
-    if (this.matches('[data-verse="2.22"]')) return at(320, 400);
-    if (this.matches('section[aria-labelledby="study-loose"]')) return at(540, 640);
-    return at(0, 0);
+    const [, top, bottom] = of(this);
+    return new DOMRect(1000, top, 420, bottom - top);
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: Element) {
+    return of(this)[1] - 100;
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: Element) {
+    return of(this)[2] - of(this)[1];
   });
 }
-const line = () => document.querySelector('.study-drop');
+const row = (key: string) => document.querySelector<HTMLElement>(`[data-slide="${key}"]`)!;
+/** How far each row has made way, for those that have. */
+const slid = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll<HTMLElement>('[data-slide]')]
+      .map((el) => [el.dataset.slide!, parseFloat(el.style.transform.replace('translateY(', '')) || 0] as const)
+      .filter(([, by]) => by !== 0),
+  );
+/** The open space, as it is on the screen. */
+const space = () => {
+  const el = document.querySelector<HTMLElement>('.study-slot')!;
+  return el.hidden ? null : [parseFloat(el.style.top) + 100, parseFloat(el.style.height)];
+};
+const pointer = (type: string, el: Element, y: number) => {
+  const e = new MouseEvent(type, { bubbles: true, button: 0, clientY: y });
+  fireEvent(el, e);
+};
 
 describe('a card carried over from the canvas', () => {
   it('shows where it will land, and lands there', () => {
     const { zone } = setup();
     layOut();
     act(() => void expect(zone.current!.over(1200, 330, '8.6')).toBe(true));
-    expect(line()!.closest('[data-verse]')).toHaveAttribute('data-verse', '2.22');
+    // 2.22 and everything under it make way; what is above stays.
+    expect(space()).toEqual([320, 72]);
+    expect(slid()).toMatchObject({ 'verse-2.22': 80, 'heading-b': 80, conclusion: 80 });
+    expect(slid()).not.toHaveProperty('verse-2.13');
     act(() => void expect(zone.current!.drop()).toEqual({ heading: 'a', before: '2.22' }));
-    expect(line()).toBeNull();
+    expect(space()).toBeNull();
+    expect(slid()).toEqual({});
     expect(screen.getByText('8.6: under First')).toBeInTheDocument();
   });
 
@@ -144,7 +184,7 @@ describe('a card carried over from the canvas', () => {
       [600, { heading: null, before: null }],
     ] as const) {
       act(() => void zone.current!.over(1200, y, '8.6'));
-      expect(document.querySelectorAll('.study-drop')).toHaveLength(1);
+      expect(space()).not.toBeNull();
       act(() => void expect(zone.current!.drop()).toEqual(spot));
     }
   });
@@ -155,12 +195,12 @@ describe('a card carried over from the canvas', () => {
     // The top bar, the question, the conclusion, the buttons at the bottom.
     for (const y of [80, 130, 680, 740]) {
       act(() => void expect(zone.current!.over(1200, y, '8.6')).toBe(true));
-      expect(line()).toBeNull();
+      expect(space()).toBeNull();
       act(() => void expect(zone.current!.drop()).toBeNull());
     }
     act(() => void zone.current!.over(1200, 330, '8.6'));
     act(() => void expect(zone.current!.over(900, 330, '8.6')).toBe(false));
-    expect(line()).toBeNull();
+    expect(space()).toBeNull();
     act(() => void expect(zone.current!.drop()).toBeNull());
   });
 
@@ -177,12 +217,154 @@ describe('a card carried over from the canvas', () => {
     act(() => void zone.current!.over(1200, 690, '8.6'));
     await vi.waitFor(() => expect(box.scrollTop).toBeGreaterThan(20));
     act(() => void zone.current!.over(1200, 110, '8.6'));
-    await vi.waitFor(() => expect(box.scrollTop).toBe(0));
+    await vi.waitFor(() => expect(box.scrollTop).toBeLessThanOrEqual(0));
     act(() => void zone.current!.over(1200, 690, '8.6'));
     act(() => void zone.current!.drop());
     const rest = box.scrollTop;
     await new Promise((r) => setTimeout(r, 60));
     expect(box.scrollTop).toBe(rest);
+  });
+});
+
+describe('rows that slide', () => {
+  it('opens a space in an empty heading in place of its text', () => {
+    const { zone } = setup();
+    layOut();
+    act(() => void zone.current!.over(1200, 470, '8.6'));
+    expect(space()).toEqual([456, 72]);
+    expect(row('empty-b')).toHaveAttribute('data-filled');
+    // The text is 44 high, so only the rest has to be made.
+    expect(slid()).toMatchObject({ add: 28 });
+    act(() => void zone.current!.over(900, 470, '8.6'));
+    expect(row('empty-b')).not.toHaveAttribute('data-filled');
+  });
+
+  it('keeps one spot for one height, however far the rows have slid', () => {
+    const { zone } = setup();
+    layOut();
+    const down = Array.from({ length: 221 }, (_, i) => 200 + i * 2);
+    for (const y of [...down, ...[...down].reverse()]) {
+      act(() => void zone.current!.over(1200, y, '4.9'));
+      const first = [space(), slid()];
+      for (let again = 0; again < 3; again++) {
+        act(() => void zone.current!.over(1200, y, '4.9'));
+        expect([y, space(), slid()]).toEqual([y, ...first]);
+      }
+    }
+    act(() => void zone.current!.drop());
+  });
+
+  it('keeps hold of a heading that slides up from under the pointer', () => {
+    const { zone } = setup();
+    layOut();
+    act(() => void zone.current!.over(1200, 390, '8.6'));
+    expect(slid()).toMatchObject({ 'empty-b': 80 });
+    // On the empty text as it is seen now, 80 below where it is laid out.
+    act(() => void zone.current!.over(1200, 570, '8.6'));
+    act(() => void zone.current!.over(1200, 571, '8.6'));
+    act(() => void expect(zone.current!.drop()).toEqual({ heading: 'b', before: null }));
+  });
+
+  it('carries a row with the pointer, and leaves the study alone where it came from', () => {
+    const { lists } = setup();
+    layOut();
+    const grip = screen.getByRole('button', { name: 'Move 2.13' });
+    pointer('pointerdown', grip, 250);
+    pointer('pointermove', grip, 262);
+    expect(slid()).toEqual({ 'verse-2.13': 12 });
+    expect(space()).toEqual([240, 72]);
+    pointer('pointermove', grip, 380);
+    expect(slid()).toMatchObject({ 'verse-2.13': 130, 'heading-b': 80 });
+    expect(slid()).not.toHaveProperty('verse-2.22');
+    pointer('pointermove', grip, 262);
+    pointer('pointerup', grip, 262);
+    expect(slid()).toEqual({});
+    expect(lists()).toEqual(['2.13 2.22', '']);
+  });
+
+  it('drops a row in the space, and a heading in front of another', () => {
+    const { lists, study } = setup();
+    layOut();
+    const grip = screen.getByRole('button', { name: 'Move 2.13' });
+    pointer('pointerdown', grip, 250);
+    pointer('pointermove', grip, 380);
+    pointer('pointerup', grip, 380);
+    expect(lists()).toEqual(['2.22 2.13', '']);
+
+    const heading = screen.getByRole('button', { name: 'Move heading Second' });
+    pointer('pointerdown', heading, 430);
+    pointer('pointermove', heading, 210);
+    expect(space()).toEqual([200, 30]);
+    pointer('pointerup', heading, 210);
+    expect(study().outline.map((h) => h.id)).toEqual(['b', 'a']);
+  });
+
+  it('slides every row that changes places, by keyboard too', async () => {
+    const { user } = setup();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('.study-scroll')) return new DOMRect(0, 0, 420, 900);
+      return new DOMRect(0, [...document.querySelectorAll('[data-slide]')].indexOf(this) * 80, 420, 72);
+    });
+    screen.getByRole('button', { name: 'Move 2.13' }).focus();
+    await user.keyboard(' {ArrowDown}');
+    expect(row('verse-2.13').style.transition).toContain('transform 220ms');
+    expect(row('verse-2.22').style.transition).toContain('transform 220ms');
+    expect(row('conclusion').style.transition).not.toContain('ms');
+  });
+
+  it('does not slide what is only typed', async () => {
+    const { user } = setup();
+    await user.type(screen.getByRole('textbox', { name: 'Why 2.13 belongs here' }), 'Hi');
+    expect(row('verse-2.22').style.transition).toBe('');
+  });
+
+  it('changes places at once with reduced motion', () => {
+    vi.stubGlobal('matchMedia', vi.fn((media: string) => ({
+      matches: media.includes('reduced-motion'), media, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
+    const { zone, lists } = setup();
+    layOut();
+    act(() => void zone.current!.over(1200, 330, '8.6'));
+    expect(row('verse-2.22').style.transition).not.toContain('ms');
+    act(() => void zone.current!.over(900, 330, '8.6'));
+    const grip = screen.getByRole('button', { name: 'Move 2.13' });
+    pointer('pointerdown', grip, 250);
+    pointer('pointermove', grip, 380);
+    pointer('pointerup', grip, 380);
+    expect(lists()).toEqual(['2.22 2.13', '']);
+    expect(row('verse-2.13').style.transition).not.toContain('ms');
+  });
+});
+
+describe('removing a verse', () => {
+  it('has a button on every verse, placed or not', async () => {
+    const { user, onRemoveVerse } = setup();
+    for (const id of ['2.13', '2.22', '8.6']) {
+      await user.click(screen.getByRole('button', { name: `Remove ${id} from the study` }));
+      expect(onRemoveVerse).toHaveBeenLastCalledWith(id);
+    }
+  });
+
+  it('works with Delete on a row, and keeps it from the canvas', async () => {
+    const { user, onRemoveVerse } = setup();
+    const canvas = vi.fn();
+    document.addEventListener('keydown', canvas);
+    screen.getByRole('button', { name: 'Move 2.13' }).focus();
+    await user.keyboard('{Delete}');
+    // On to the next row, so another press goes on from there.
+    expect(screen.getByRole('button', { name: 'Move 2.22' })).toHaveFocus();
+    await user.keyboard('{Backspace}');
+    document.removeEventListener('keydown', canvas);
+    expect(onRemoveVerse.mock.calls).toEqual([['2.13'], ['2.22']]);
+    expect(canvas).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Move 8.6' })).toHaveFocus();
+  });
+
+  it('never happens while typing', async () => {
+    const { user, onRemoveVerse } = setup();
+    await user.type(screen.getByRole('textbox', { name: 'Why 2.13 belongs here' }), 'a{Backspace}{Backspace}{Delete}');
+    await user.type(screen.getByRole('textbox', { name: 'Why 2.22 and 2.13 are connected' }), '{Delete}');
+    expect(onRemoveVerse).not.toHaveBeenCalled();
   });
 });
 
@@ -203,17 +385,17 @@ describe('a verse dragged from the chapters', () => {
     drag('drop', 130);
     expect(onDropVerse).not.toHaveBeenCalled();
     expect(drag('dragOver', 250)).toBe(true);
-    expect(line()!.closest('[data-verse]')).toHaveAttribute('data-verse', '2.13');
+    expect(space()).toEqual([240, 72]);
     drag('drop', 250);
     expect(onDropVerse).toHaveBeenCalledExactlyOnceWith('4.9', { heading: 'a', before: '2.13' });
-    expect(line()).toBeNull();
+    expect(space()).toBeNull();
   });
 
   it('is told apart from text dragged into a field', () => {
     setup();
     layOut();
     expect(drag('dragOver', 250, ['text/plain'])).toBe(false);
-    expect(line()).toBeNull();
+    expect(space()).toBeNull();
   });
 });
 

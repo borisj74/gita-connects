@@ -4,6 +4,7 @@ import { act, render } from '@testing-library/react';
 import { ReactFlowProvider } from 'reactflow';
 import VerseNetwork, { type VerseNetworkRef } from './VerseNetwork.js';
 import { PREDEFINED_CONNECTION_TYPES as TYPES } from '../connectionTypes.js';
+import { getNote, saveNote } from '../notes.js';
 import { connections } from '../data/index.js';
 import { addHeading, newStudy, placeVerse, setReason } from '../study.js';
 
@@ -63,5 +64,24 @@ describe('dropping a verse in the study', () => {
     act(() => net.current!.dropVerse(from, { heading: 'b', before: null }));
     act(() => net.current!.undo());
     expect(lists()).toEqual([from, '']);
+  });
+});
+
+describe('removing a verse from the study', () => {
+  it('takes its place, reason, card and lines, and one undo brings all of it back', async () => {
+    const { net, state, lists } = await setup();
+    act(() => net.current!.dropVerse(to, { heading: 'a', before: null }));
+    saveNote(from, 'My own note');
+    const before = state();
+    act(() => net.current!.removeFromStudy(from));
+    expect(getNote(from)?.text).toBe('My own note');
+    expect(lists()).toEqual([to, '']);
+    expect(state().study!.reasons).not.toHaveProperty([from]);
+    expect(state().nodes.map((n) => n.id)).toEqual([to]);
+    expect(state().edges).toEqual([]);
+    act(() => net.current!.undo());
+    expect(state().study).toEqual(before.study);
+    expect(state().nodes.map((n) => [n.id, n.position])).toEqual(before.nodes.map((n) => [n.id, n.position]));
+    expect(state().edges.map((e) => e.id)).toEqual(before.edges.map((e) => e.id));
   });
 });

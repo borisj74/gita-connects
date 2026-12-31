@@ -145,6 +145,7 @@ function App() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [clearedToast, setClearedToast] = useState<{ verses: number; links: number } | null>(null);
   const [removedLinksToast, setRemovedLinksToast] = useState<string | null>(null);
+  const [removedVerse, setRemovedVerse] = useState<string | null>(null);
   // Pending autosave from a previous session, until the user restores or declines.
   const [pendingRestore, setPendingRestore] = useState<Autosave | null>(() => readAutosave());
   const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -497,6 +498,15 @@ function App() {
     verseNetworkRef.current?.undo?.();
   }, []);
   const dismissRemovedLinks = useCallback(() => setRemovedLinksToast(null), []);
+
+  const removeFromStudy = (verseId: string) => {
+    verseNetworkRef.current?.removeFromStudy(verseId);
+    setClearedToast(null);
+    setRemovedLinksToast(null);
+    setRemovedVerse(verseId);
+  };
+  // Also when anything else is done or undone: Undo must mean this removal.
+  const dismissRemovedVerse = useCallback(() => setRemovedVerse(null), []);
 
   // The toast only makes sense while the canvas is still empty — if the user
   // undoes via ⌘Z or adds a verse, it has nothing left to offer.
@@ -869,6 +879,14 @@ function App() {
           {removedLinksToast && !clearedToast && (
             <UndoToast message={removedLinksToast} onUndo={undoRemovedLinks} onDismiss={dismissRemovedLinks} />
           )}
+          {removedVerse && (
+            <UndoToast
+              key={removedVerse}
+              message={`${removedVerse} removed from the study`}
+              onUndo={() => verseNetworkRef.current?.undo?.()}
+              onDismiss={dismissRemovedVerse}
+            />
+          )}
           {clearedToast && (
             <UndoToast
               message={`Canvas cleared — ${clearedToast.verses} ${clearedToast.verses === 1 ? 'verse' : 'verses'}, ${clearedToast.links} ${clearedToast.links === 1 ? 'link' : 'links'}`}
@@ -925,6 +943,7 @@ function App() {
                 onAutosaveStatus={handleAutosaveStatus}
                 onStudyChange={setStudy}
                 onContentChange={openNetwork.changed}
+                onHistoryMove={dismissRemovedVerse}
                 networkId={openNetwork.openId}
                 dropZone={studyDropZone}
                 onNewStudy={openNewStudy}
@@ -963,6 +982,7 @@ function App() {
             onEdit={(edit, field) => verseNetworkRef.current?.editStudy(edit, field)}
             onLinkReason={(id, text) => verseNetworkRef.current?.setLinkReason(id, text)}
             onShowVerse={(id) => verseNetworkRef.current?.pointOut(id)}
+            onRemoveVerse={removeFromStudy}
             onCopy={() => void copyOutline()}
             onPdf={downloadStudyPdf}
             onClose={() => setStudyPanelOpen(false)}

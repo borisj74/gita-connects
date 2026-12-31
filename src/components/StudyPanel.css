@@ -4,6 +4,8 @@
   display: block;
   width: 100%;
   box-sizing: border-box;
+  /* One line, even before it is measured, so rows land at their final height */
+  min-height: calc(1lh + 10px);
   padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -73,6 +75,10 @@
 }
 
 .study-scroll {
+  position: relative;
+  isolation: isolate;
+  /* Rows slide to their new place; the browser must not scroll to make up for it */
+  overflow-anchor: none;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -212,6 +218,46 @@
   box-shadow: var(--shadow-md);
 }
 
+.study-verse.is-held,
+.study-section.is-held > .study-heading {
+  z-index: 2;
+}
+
+/* Its card is in the hand; the row waits here until it is dropped */
+.study-verse.is-away {
+  opacity: 0.45;
+}
+
+.is-leaving > .study-conn {
+  opacity: 0;
+}
+
+.study-card {
+  position: relative;
+}
+
+.study-card .study-go {
+  width: calc(100% - 24px);
+}
+
+.study-card .study-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+}
+
+.study-verse:hover .study-remove,
+.study-verse:has(:focus-visible) .study-remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .study-card .study-remove {
+    opacity: 1;
+  }
+}
+
 .study-go {
   display: flex;
   align-items: baseline;
@@ -292,18 +338,32 @@
 }
 
 .study-conn .live-field {
+  min-height: calc(1lh + 6px);
   padding: 2px 6px;
   font-size: 13px;
   line-height: 18px;
 }
 
-.study-drop {
-  height: 2px;
-  /* Takes no room: if rows moved to make way, the place under the pointer
-     would change again and the line would flicker */
-  margin: -5px 0 3px;
-  border-radius: 2px;
-  background: var(--accent-terracotta-text);
+/* The space that opens where a dragged row will land (rowMotion.ts) */
+.study-slot {
+  position: absolute;
+  z-index: -1;
+  left: 32px;
+  right: 24px;
+  border-radius: 6px;
+  background: var(--beige-200);
+}
+
+.study-slot[hidden] {
+  display: none;
+}
+
+[data-slide] {
+  position: relative;
+}
+
+.study-empty[data-filled] {
+  opacity: 0;
 }
 
 .live-field.study-conclusion {
@@ -352,12 +412,6 @@
 
 .tb-button[aria-pressed='true'] {
   background: var(--beige-200);
-}
-
-/* In a list with gaps, one gap is its own */
-li.study-drop,
-.study-block > .study-drop {
-  margin: -6px 0 -4px;
 }
 
 /* A card from the canvas, while it is over the panel */
@@ -509,6 +563,22 @@ li.study-drop,
     margin-top: 0;
   }
 
+  .study-slot {
+    left: 34px;
+    right: 16px;
+  }
+
+  .study-card .study-remove {
+    top: 2px;
+    right: 0;
+    width: 44px;
+    opacity: 1;
+  }
+
+  .study-card .study-go {
+    width: calc(100% - 36px);
+  }
+
   /* Under 16px, a phone zooms the page when a field is tapped */
   .study-panel .live-field {
     font-size: 16px;
@@ -516,6 +586,7 @@ li.study-drop,
   }
 
   .study-heading .live-field {
+    min-height: calc(1lh + 22px);
     padding-block: 10px;
   }
 
@@ -545,5 +616,13 @@ li.study-drop,
   /* At its lower height the sheet shows the study itself */
   .study-panel.is-peek .study-foot {
     display: none;
+  }
+}
+
+/* Messages about the canvas stay clear of the panel's own buttons */
+@media (min-width: 769px) {
+  .app.study-open .undo-toast {
+    left: calc((100% - var(--detail-width)) / 2);
+    width: min(448px, calc(100% - var(--detail-width) - 40px));
   }
 }

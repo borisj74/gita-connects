@@ -142,6 +142,13 @@ export function withoutVerses(s: Study, gone: ReadonlySet<string>): Study {
   return { ...s, outline: s.outline.map((h) => ({ ...h, verses: h.verses.filter((v) => !gone.has(v)) })) };
 }
 
+/** Forget why a verse was here, for when the reader removes it from the study. */
+export function withoutReason(s: Study, verse: string): Study {
+  if (!(verse in s.reasons)) return s;
+  const { [verse]: _gone, ...reasons } = s.reasons;
+  return { ...s, reasons };
+}
+
 export interface OutlineView {
   sections: { heading: Heading; verses: string[] }[];
   /** On the canvas, but under no heading. */

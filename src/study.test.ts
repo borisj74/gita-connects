@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  addHeading, mergeStudies, moveHeading, nameFromQuestion, newStudy, parseStudy, placeVerse, placeVerses, removeHeading,
+  addHeading, mergeStudies, moveHeading, nameFromQuestion, newStudy, parseStudy, placeVerse, placeVerses, withoutReason, removeHeading,
   renameHeading, setConclusion, setQuestion, setReason, viewOf, withoutVerses, type Study,
 } from './study.js';
 
@@ -53,6 +53,15 @@ describe('several verses at once', () => {
     expect(placeVerses(s, ['2.22'], 'a', '2.22')).toBe(s);
     expect(placeVerses(s, ['15.8'], 'a')).toBe(s);
     expect(placeVerses(s, ['4.9'], null)).toBe(s);
+  });
+});
+
+describe('a reason that is forgotten', () => {
+  it('goes alone, and only when there is one', () => {
+    const s = setReason(setReason(base(), '2.13', 'one'), '8.6', 'two');
+    expect(Object.keys(withoutReason(s, '2.13').reasons)).toEqual(['8.6']);
+    expect(lists(withoutReason(s, '2.13'))).toEqual(lists(s));
+    expect(withoutReason(s, '4.9')).toBe(s);
   });
 });
 
