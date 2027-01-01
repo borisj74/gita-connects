@@ -320,8 +320,6 @@ p, li, dd {
 [data-theme="dark"] .sidebar-expand-fab,
 [data-theme="dark"] .filters-button,
 [data-theme="dark"] .filters-dropdown,
-[data-theme="dark"] .search-bar,
-[data-theme="dark"] .search-results,
 [data-theme="dark"] .controls,
 [data-theme="dark"] .modal-content,
 [data-theme="dark"] .network-empty-state,
@@ -372,8 +370,7 @@ p, li, dd {
 
 /* Inputs */
 [data-theme="dark"] .dialog-input,
-[data-theme="dark"] .network-name-input,
-[data-theme="dark"] .search-input {
+[data-theme="dark"] .network-name-input {
   background: var(--beige-100);
   color: var(--brown-900);
 }

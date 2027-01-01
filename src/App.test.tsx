@@ -12,18 +12,18 @@ beforeEach(() => {
 
 // By its label: getByRole works out the name of every verse's button first, which is slow.
 const button = (label: string) => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
-const field = () => document.querySelector<HTMLInputElement>('.sidebar-wrapper .sf-input')!;
+const field = () => document.querySelector<HTMLInputElement>('.canvas-toolbar .sf-input')!;
 const pane = () => document.querySelector<HTMLElement>('.sidebar-wrapper')!;
 const isOpen = () => !pane().classList.contains('collapsed') && !pane().hasAttribute('inert');
 
 describe('the side pane on a wide screen', () => {
-  it('has the logo, the close button, search and the chapters, and the top bar has no search', () => {
+  it('has the logo, the close button and the chapters, and search is at the left of the top row', () => {
     render(<App />);
     expect(isOpen()).toBe(true);
     expect(pane().querySelector('.sidebar-brand .brand-logo')).not.toBeNull();
     expect(pane().querySelector('.sidebar-brand')).toContainElement(button('Close side pane'));
-    expect(field()).toBeInTheDocument();
-    expect(document.querySelector('.canvas-toolbar .sf-root')).toBeNull();
+    expect(pane().querySelector('input')).toBeNull();
+    expect(document.querySelector('.canvas-toolbar')!.firstElementChild).toContainElement(field());
     expect([...document.querySelectorAll('.canvas-toolbar .tb-label')].map((e) => e.textContent)).toEqual(['Auto Arrange']);
   });
 
@@ -34,65 +34,86 @@ describe('the side pane on a wide screen', () => {
     expect(window.location.search).toBe('?view=sky');
   });
 
-  it('closes to two named buttons, and each way to search opens it again', async () => {
+  it('closes to one named button, and searching does not open it', async () => {
     render(<App />);
-    const close = () => fireEvent.click(button('Close side pane'));
-    close();
+    fireEvent.click(button('Close side pane'));
     expect(isOpen()).toBe(false);
     const open = button('Open side pane');
     await waitFor(() => expect(open).toHaveFocus());
     expect(open).toHaveAttribute('title');
-    const search = button('Search verses');
-    expect(search).toHaveAttribute('title');
+    expect(document.querySelectorAll('.pane-tools button')).toHaveLength(1);
 
-    const ways = [
-      () => fireEvent.click(search),
-      () => fireEvent.keyDown(window, { key: 'k', metaKey: true }),
-      () => fireEvent.keyDown(window, { key: '/' }),
-    ];
-    for (const way of ways) {
-      way();
-      expect(isOpen()).toBe(true);
+    for (const keys of [{ key: 'k', metaKey: true }, { key: '/' }]) {
+      fireEvent.keyDown(window, keys);
       await waitFor(() => expect(field()).toHaveFocus());
-      close();
-      await waitFor(() => expect(isOpen()).toBe(false));
+      expect(isOpen()).toBe(false);
+      field().blur();
     }
+    fireEvent.click(open);
+    expect(isOpen()).toBe(true);
   });
 
-  it('keeps the chapters as they were through a search and while closed', async () => {
+  it('keeps the chapters as they were while searching and while closed', async () => {
     const user = userEvent.setup();
     render(<App />);
     const four = () => [...document.querySelectorAll('.chapter-header')].find((e) => e.textContent?.startsWith('Chapter 4'))!;
     await user.click(four());
     expect(four()).toHaveClass('expanded');
     await user.type(field(), '2.47');
-    expect(screen.getByText('Search results')).toBeInTheDocument();
-    // Also from outside the field.
-    field().blur();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByText('Search results')).toBeNull();
-    fireEvent.keyDown(window, { key: 'b' });
-    fireEvent.keyDown(window, { key: 'b' });
-    expect(isOpen()).toBe(true);
+    expect(document.querySelector('#sf-results')).not.toBeNull();
+    fireEvent.click(button('Close side pane'));
+    fireEvent.click(button('Open side pane'));
     expect(four()).toHaveClass('expanded');
   });
 
-  it('scrolls the heading and the chapters as one, and search stays', () => {
+  it('scrolls the heading and the chapters as one', () => {
     render(<App />);
     const scroller = pane().querySelector('.pane-scroll')!;
     expect(scroller).toContainElement(screen.getByText('Chapters & Verses'));
     expect(scroller).toContainElement(document.querySelector<HTMLElement>('.chapters-list'));
-    expect(scroller).not.toContainElement(field());
     expect(scroller).not.toContainElement(screen.getByText('Privacy'));
   });
 
-  it('shows the chapters when a concept is picked during a search', async () => {
-    const user = userEvent.setup();
+  it('marks Link types with a dot while some are hidden, and tells screen readers how many', () => {
     render(<App />);
-    await user.type(field(), 'duty');
-    fireEvent.click(document.querySelector('.chapters-list .concept-tag')!);
-    expect(screen.queryByText('Search results')).toBeNull();
-    expect(screen.getByText(/share this concept/)).toBeInTheDocument();
+    const types = () => document.querySelector<HTMLElement>('.filters-button')!;
+    const all = types().getAttribute('aria-label')!.match(/^Link types, (\d+) of \1 shown$/)!;
+    expect(types()).toHaveTextContent(/^Link types$/);
+    expect(types().querySelector('.filters-dot')).toBeNull();
+    fireEvent.click(types());
+    fireEvent.click(document.querySelector('.filter-checkbox-input')!);
+    expect(types().querySelector('.filters-dot')).not.toBeNull();
+    expect(types()).toHaveTextContent(/^Link types$/);
+    expect(types()).toHaveAttribute('aria-label', `Link types, ${Number(all[1]) - 1} of ${all[1]} shown`);
+  });
+});
+
+describe('the top row by the width of the canvas', () => {
+  const rowOf = (width: number) =>
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('canvas-toolbar') ? width : 0;
+    });
+
+  it('has a field where there is room, and an icon where there is not', () => {
+    const wide = rowOf(624);
+    const { unmount } = render(<App />);
+    expect(field()).toBeInTheDocument();
+    unmount();
+    wide.mockRestore();
+    const narrow = rowOf(500);
+    render(<App />);
+    expect(field()).toBeNull();
+    expect(button('Search verses')).toBeInTheDocument();
+    narrow.mockRestore();
+  });
+
+  it('gives search the icon when a verse lies over the row', () => {
+    const row = rowOf(624);
+    render(<App />);
+    fireEvent.click(document.querySelector('.verse-item')!);
+    expect(document.querySelector('.verse-detail')).not.toBeNull();
+    expect(field()).toBeNull();
+    row.mockRestore();
   });
 });
 
@@ -154,7 +175,6 @@ describe('on a phone', () => {
     }));
     render(<App />);
     expect(document.querySelector('.canvas-toolbar .sf-toggle')).not.toBeNull();
-    expect(document.querySelector('.pane-search')).toBeNull();
     expect(document.querySelector('.pane-tools')).toBeNull();
     expect(button('Collapse sidebar')).toBeInTheDocument();
   });

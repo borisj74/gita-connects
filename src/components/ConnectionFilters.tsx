@@ -127,7 +127,7 @@ export default function ConnectionFilters({
         aria-label={`Link types, ${activeCount} of ${totalCount} shown`}
       >
         <span className="filters-label">Link types</span>
-        <span className="tb-button-muted">{activeCount} of {totalCount}</span>
+        {!allOn && <span className="filters-dot" aria-hidden="true" />}
         <ChevronDown size={16} className="tb-chevron" />
       </button>
 

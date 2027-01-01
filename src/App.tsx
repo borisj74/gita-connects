@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ReactFlowProvider } from 'reactflow';
 import type { Node, Edge } from 'reactflow';
-import { PanelLeftClose, PanelLeftOpen, PanelRightOpen, Search, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
-import { useCanvasRoom } from './hooks/useCanvasRoom.js';
-import { tooNarrowForBoth } from './canvasRoom.js';
+import { useCanvasRoom, useSearchRoom } from './hooks/useCanvasRoom.js';
+import { STUDY_PANEL, tooNarrowForBoth } from './canvasRoom.js';
 import { useAppView } from './hooks/useAppView.js';
 import { useOpenNetwork } from './hooks/useOpenNetwork.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
@@ -12,7 +12,6 @@ import BrandLogo from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
 import PaneFooter from './components/PaneFooter.js';
 import VerseDetail from './components/VerseDetail.js';
-import PaneSearch from './components/PaneSearch.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
 import type { SavedNetwork } from './components/SavedNetworksDialog.js';
@@ -28,6 +27,7 @@ import DeleteLinkTypeDialog from './components/DeleteLinkTypeDialog.js';
 import GuidedTour from './components/GuidedTour.js';
 import { shouldWelcome, saveTourStatus, type TourStatus } from './tour/tourStore.js';
 import { readAutosave, clearAutosave, type Autosave } from './autosave.js';
+import './components/SidePane.css';
 import './components/Toolbar.css';
 import './components/CanvasControls.css';
 import {
@@ -145,13 +145,7 @@ function App() {
     () => (localStorage.getItem('gita-connects-theme') as 'light' | 'dark') || 'light',
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // Search: in the side pane, or on a phone in the toolbar.
   const searchRef = useRef<SearchFieldRef>(null);
-  const [paneQuery, setPaneQuery] = useState('');
-  const focusSearch = useCallback(() => {
-    if (!isMobile) setSidebarOpen(true);
-    searchRef.current?.focus();
-  }, [isMobile]);
   // The button that was pressed goes away with the pane, or with the box that
   // opens it, so the focus moves to the one that undoes it.
   const closePaneRef = useRef<HTMLButtonElement>(null);
@@ -164,6 +158,7 @@ function App() {
     setSidebarOpen(false);
     requestAnimationFrame(() => openPaneRef.current?.focus());
   };
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const canvasRoom = useCanvasRoom(canvasRef);
   // Opening a study closes the side pane where the two would leave hardly any
@@ -172,10 +167,7 @@ function App() {
     setStudyPanelOpen(true);
     if (!isMobile && tooNarrowForBoth(window.innerWidth)) setSidebarOpen(false);
   }, [isMobile]);
-  const showChapters = useCallback(() => {
-    setPaneQuery('');
-    setSidebarOpen(true);
-  }, []);
+  const showChapters = useCallback(() => setSidebarOpen(true), []);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [clearedToast, setClearedToast] = useState<{ verses: number; links: number } | null>(null);
   const [removedLinksToast, setRemovedLinksToast] = useState<string | null>(null);
@@ -341,8 +333,6 @@ function App() {
           (e.target as HTMLElement).blur();
         } else if (selectedVerseId) {
           setSelectedVerseId(null);
-        } else if (paneQuery) {
-          setPaneQuery('');
         } else if (conceptFilter) {
           setConceptFilter(null);
         }
@@ -352,7 +342,7 @@ function App() {
       // Cmd/Ctrl+K — jump to the search field (works anywhere)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        focusSearch();
+        searchRef.current?.focus();
         return;
       }
 
@@ -368,7 +358,7 @@ function App() {
       // "/" — jump to the search field
       if (e.key === '/') {
         e.preventDefault();
-        focusSearch();
+        searchRef.current?.focus();
         return;
       }
 
@@ -401,13 +391,11 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [skyOpen, selectedVerseId, shortcutsOpen, conceptFilter, paneQuery, focusSearch, handleOpenNote, toggleInsights, openHelp]);
+  }, [skyOpen, selectedVerseId, shortcutsOpen, conceptFilter, handleOpenNote, toggleInsights, openHelp]);
 
   // Clicking the active chip again clears the filter.
   const handleConceptSelect = useCallback((concept: string) => {
     setConceptFilter((prev) => (prev === concept ? null : concept));
-    // Its verses are listed with the chapters, so those have to show.
-    setPaneQuery('');
   }, []);
 
   const conceptMatchCount = useMemo(
@@ -652,9 +640,8 @@ function App() {
   // stop, the verse open for "Read the verse", and the panel out of the way otherwise.
   const enterTourStep = useCallback((stepId: string, focusId: string | null) => {
     if (!isMobile && stepId === 'chapters') showChapters();
-    if (!isMobile && stepId === 'search') setSidebarOpen(true);
-    // The study covers the buttons that this stop points at.
-    if (!isMobile && stepId === 'keep') setStudyPanelOpen(false);
+    // The study can cover what these stops point at.
+    if (!isMobile && (stepId === 'search' || stepId === 'keep')) setStudyPanelOpen(false);
     if (stepId === 'read') {
       const verse = focusId ?? [...networkVersesRef.current][0] ?? null;
       setSelectedVerseId(verse);
@@ -669,6 +656,9 @@ function App() {
   }, []);
 
   const showStudy = study !== null && studyPanelOpen;
+  // The study and the verse panel lie over the right end of the top row.
+  const rowCovered = !isMobile && (showStudy || selectedVerseId) ? STUDY_PANEL : 0;
+  const searchRoom = useSearchRoom(toolbarRef, rowCovered);
   const showSidebarBackdrop = isMobile && sidebarOpen;
   const showDetailBackdrop = isMobile && !!selectedVerseId;
 
@@ -738,17 +728,8 @@ function App() {
             )}
           </div>
           {isMobile ? chaptersPane : (
-            <PaneSearch
-              ref={searchRef}
-              query={paneQuery}
-              onQueryChange={setPaneQuery}
-              onVerseSelect={handleVerseSelect}
-              onAddVerse={handlePlaceFromSearch}
-              networkVerses={networkVerses}
-            >
-              {/* Another concept is another list, so it starts at the top. */}
-              <div className="pane-scroll" key={conceptFilter ?? 'all'}>{chaptersPane}</div>
-            </PaneSearch>
+            // Another concept is another list, so it starts at the top.
+            <div className="pane-scroll" key={conceptFilter ?? 'all'}>{chaptersPane}</div>
           )}
           <PaneFooter />
         </div>
@@ -777,31 +758,26 @@ function App() {
             >
               <PanelLeftOpen size={18} />
             </button>
-            <button
-              type="button"
-              className="pane-button"
-              onClick={focusSearch}
-              title="Search verses (/)"
-              aria-label="Search verses"
-            >
-              <Search size={18} />
-            </button>
           </div>
         )}
 
         <div className={`main-content ${canvasRoom}`}>
-          {/* Canvas tools on the right; on a phone, search on the left */}
-          <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}>
-          {isMobile && (
-            <div className="tb-search-slot">
-              <SearchField
-                ref={searchRef}
-                onVerseSelect={handleVerseSelect}
-                onAddVerse={handlePlaceFromSearch}
-                networkVerses={networkVerses}
-              />
-            </div>
-          )}
+          {/* Search on the left, canvas tools on the right */}
+          <div
+            ref={toolbarRef}
+            className={`canvas-toolbar search-${searchRoom} ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}
+            style={{ '--row-covered': `${rowCovered}px` } as CSSProperties}
+          >
+          <div className="tb-search-slot">
+            <SearchField
+              ref={searchRef}
+              isMobile={isMobile}
+              asIcon={isMobile || searchRoom !== 'field'}
+              onVerseSelect={handleVerseSelect}
+              onAddVerse={handlePlaceFromSearch}
+              networkVerses={networkVerses}
+            />
+          </div>
 
           {/* Canvas tools, top-right */}
           <div className="canvas-actions">

@@ -43,7 +43,7 @@
   }
 
   /* From the end of the row in the smallest windows, as in Toolbar.css */
-  @container canvas-toolbar (max-width: 491px) {
+  @container canvas-toolbar (max-width: 413px) {
     .app.study-open .under-464 .canvas-toolbar .connection-filters {
       position: static;
     }

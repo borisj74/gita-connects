@@ -1,4 +1,4 @@
-/* The search field and its results: a dropdown on a phone, a list in the side pane */
+/* The search field over the canvas, and the dropdown with its results */
 .sf-root {
   position: relative;
   width: 100%;
@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  /* Matches the Chapters button opposite it */
+  /* Matches the buttons in its row */
   height: 44px;
   padding: 0 10px 0 12px;
   border: 1px solid var(--beige-300);
@@ -242,9 +242,15 @@
   background: var(--beige-50);
 }
 
-/* Phones: collapsed to an icon until tapped, then the field and its results
-   take the full width of the toolbar. Both are pinned to the viewport rather
-   than to the icon, which is too narrow to hang a readable panel from. */
+/* How many verses were found, above them */
+.sf-count {
+  padding: 6px 12px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--brown-600);
+}
+
+/* Without room for the field, and always on a phone: an icon until pressed */
 .sf-root.is-collapsed {
   width: auto;
 }
@@ -269,6 +275,66 @@
   color: var(--brown-900);
 }
 
+@media (min-width: 769px) {
+  [data-theme="dark"] .sf-toggle {
+    background: var(--beige-50);
+  }
+
+  /* The field takes what the buttons leave, and ends before a panel that lies
+     over the row (--row-covered, set in App.tsx; the limits are in canvasRoom.ts) */
+  .tb-search-slot {
+    --in-sight: min(100cqw, calc(100cqw + 8px - var(--row-covered, 0px)));
+    flex: 0 1 320px;
+    min-width: 0;
+    max-width: var(--in-sight);
+    margin-right: auto;
+  }
+
+  .search-icon .tb-search-slot,
+  .search-tight .tb-search-slot {
+    flex: none;
+    width: 44px;
+    max-width: none;
+  }
+
+  /* Opened from the icon, over the row */
+  .sf-root.is-expanded {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max(200px, var(--in-sight));
+    z-index: var(--z-popover);
+  }
+
+  /* A field too narrow for its results lets them be wider */
+  .sf-dropdown {
+    right: auto;
+    width: max(100%, min(360px, var(--in-sight)));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* The count stays above them */
+  .sf-dropdown > [role="listbox"] {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--brown-400) transparent;
+  }
+
+  /* Hardly any canvas beside the panel: over it, and without the buttons behind it */
+  .search-tight:has(.sf-root.is-expanded) {
+    z-index: calc(var(--z-fixed) + 1);
+  }
+
+  .search-tight:has(.sf-root.is-expanded) .canvas-actions {
+    display: none;
+  }
+}
+
+/* Phones: both are pinned to the viewport rather than to the icon, which is too
+   narrow to hang a readable panel from */
 @media (max-width: 768px) {
   .sf-root.is-expanded {
     position: fixed;

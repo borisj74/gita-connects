@@ -7,6 +7,21 @@
   color: var(--brown-700);
 }
 
+/* Some types are hidden. On the corner, so the button keeps its width. */
+.filters-button {
+  position: relative;
+}
+
+.filters-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--terracotta-500);
+}
+
 .filters-dropdown {
   position: absolute;
   top: calc(100% + 10px);
