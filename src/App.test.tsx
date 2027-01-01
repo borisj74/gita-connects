@@ -10,6 +10,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/app');
 });
 
+// By its label: getByRole works out the name of every verse's button first, which is slow.
+const button = (label: string) => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
 const field = () => document.querySelector<HTMLInputElement>('.sidebar-wrapper .sf-input')!;
 const pane = () => document.querySelector<HTMLElement>('.sidebar-wrapper')!;
 const isOpen = () => !pane().classList.contains('collapsed') && !pane().hasAttribute('inert');
@@ -19,22 +21,21 @@ describe('the side pane on a wide screen', () => {
     render(<App />);
     expect(isOpen()).toBe(true);
     expect(pane().querySelector('.sidebar-brand .brand-logo')).not.toBeNull();
-    expect(pane().querySelector('.sidebar-brand')).toContainElement(screen.getByRole('button', { name: 'Close side pane' }));
+    expect(pane().querySelector('.sidebar-brand')).toContainElement(button('Close side pane'));
     expect(field()).toBeInTheDocument();
     expect(document.querySelector('.canvas-toolbar .sf-root')).toBeNull();
     expect([...document.querySelectorAll('.canvas-toolbar .tb-label')].map((e) => e.textContent)).toEqual(['Auto Arrange', 'Sky']);
   });
 
   it('closes to two named buttons, and each way to search opens it again', async () => {
-    const user = userEvent.setup();
     render(<App />);
-    const close = () => user.click(screen.getByRole('button', { name: 'Close side pane' }));
-    await close();
+    const close = () => fireEvent.click(button('Close side pane'));
+    close();
     expect(isOpen()).toBe(false);
-    const open = screen.getByRole('button', { name: 'Open side pane' });
+    const open = button('Open side pane');
     await waitFor(() => expect(open).toHaveFocus());
     expect(open).toHaveAttribute('title');
-    const search = screen.getByRole('button', { name: 'Search verses' });
+    const search = button('Search verses');
     expect(search).toHaveAttribute('title');
 
     const ways = [
@@ -46,7 +47,7 @@ describe('the side pane on a wide screen', () => {
       way();
       expect(isOpen()).toBe(true);
       await waitFor(() => expect(field()).toHaveFocus());
-      await close();
+      close();
       await waitFor(() => expect(isOpen()).toBe(false));
     }
   });
@@ -86,7 +87,7 @@ describe('opening a study', () => {
     setNetworks([{ id: 'n', name: 'Mine', timestamp: 1, nodes: [], edges: [], selectedVerseId: null, study, ...over }]);
     render(<App />);
     expect(isOpen()).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Networks/ }));
+    fireEvent.click(button('Networks'));
     fireEvent.click(document.querySelector('.tb-recent-open')!);
   };
   const studyButton = () => [...document.querySelectorAll('.canvas-toolbar .tb-button')].find((b) => b.textContent === 'Study')!;
@@ -95,7 +96,7 @@ describe('opening a study', () => {
     await openStudy(984);
     await waitFor(() => expect(document.querySelector('.study-panel')).not.toBeNull());
     expect(isOpen()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Open side pane' }));
+    fireEvent.click(button('Open side pane'));
     expect(isOpen()).toBe(true);
     fireEvent.change(document.querySelector('.study-question')!, { target: { value: 'Why?' } });
     await new Promise((done) => setTimeout(done, 50));
@@ -129,6 +130,6 @@ describe('on a phone', () => {
     expect(document.querySelector('.canvas-toolbar .sf-toggle')).not.toBeNull();
     expect(document.querySelector('.pane-search')).toBeNull();
     expect(document.querySelector('.pane-tools')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    expect(button('Collapse sidebar')).toBeInTheDocument();
   });
 });
