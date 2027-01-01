@@ -69,7 +69,7 @@ const privacy: LegalDocument = {
           <tr>
             <td>
               Your synced work: saved networks, notes, custom link types and preferences. A saved
-              network can be a study, and then its question, outline, conclusion and your reasons
+              network can be a study, and then its question, topics, conclusion and your reasons
               are saved in your account too. Only you can see them, and they are never sent to
               Check with AI.
             </td>
