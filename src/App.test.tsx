@@ -24,7 +24,14 @@ describe('the side pane on a wide screen', () => {
     expect(pane().querySelector('.sidebar-brand')).toContainElement(button('Close side pane'));
     expect(field()).toBeInTheDocument();
     expect(document.querySelector('.canvas-toolbar .sf-root')).toBeNull();
-    expect([...document.querySelectorAll('.canvas-toolbar .tb-label')].map((e) => e.textContent)).toEqual(['Auto Arrange', 'Sky']);
+    expect([...document.querySelectorAll('.canvas-toolbar .tb-label')].map((e) => e.textContent)).toEqual(['Auto Arrange']);
+  });
+
+  it('opens the night sky from the ⋯ menu', () => {
+    render(<App />);
+    fireEvent.click(button('More actions'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Night sky' }));
+    expect(window.location.search).toBe('?view=sky');
   });
 
   it('closes to two named buttons, and each way to search opens it again', async () => {

@@ -827,15 +827,6 @@ function App() {
               <LayoutGrid size={15} />
               <span className="tb-label">Auto Arrange</span>
             </button>
-            <button
-              type="button"
-              className="tb-button tb-desktop-only"
-              onClick={() => showView('sky')}
-              title="See all 701 verses as a night sky"
-            >
-              <Telescope size={15} />
-              <span className="tb-label">Sky</span>
-            </button>
             {study && (
               <button
                 type="button"
@@ -869,6 +860,7 @@ function App() {
             </div>
             <div className="tb-desktop-only" data-tour="more">
               <OverflowMenu
+                onOpenSky={() => showView('sky')}
                 theme={theme}
                 onToggleTheme={toggleTheme}
                 onClearCanvas={handleClearAll}

@@ -115,7 +115,7 @@
 }
 
 /* Where the row is too narrow for every button, by the width of the canvas
-   and not of the window, Auto Arrange, Sky and Study keep only their icons.
+   and not of the window, Auto Arrange and Study keep only their icons.
    Their names stay for screen readers. */
 @media (min-width: 769px) {
   .canvas-toolbar {
@@ -123,8 +123,8 @@
   }
 }
 
-/* All the names need 612px, or 714px with Study among them */
-@container canvas-toolbar (max-width: 626px) {
+/* All the names need 524px, or 626px with Study among them */
+@container canvas-toolbar (max-width: 538px) {
   .tb-button:has(> .tb-label) {
     width: 44px;
     padding: 0;
@@ -140,7 +140,7 @@
   }
 }
 
-@container canvas-toolbar (max-width: 728px) {
+@container canvas-toolbar (max-width: 640px) {
   .has-study .tb-button:has(> .tb-label) {
     width: 44px;
     padding: 0;
@@ -158,7 +158,7 @@
 
 /* Narrower still, in a small window with the side pane open: the two menus
    keep their names and give up the count and the arrows. */
-@container canvas-toolbar (max-width: 545px) {
+@container canvas-toolbar (max-width: 491px) {
   .canvas-actions {
     gap: 6px;
   }
@@ -170,10 +170,22 @@
 }
 
 /* Link types opens from its left edge where the canvas has no room on that side */
-@container canvas-toolbar (max-width: 920px) {
+@container canvas-toolbar (max-width: 832px) {
   .canvas-actions .filters-dropdown {
     right: auto;
     left: 0;
+  }
+}
+
+/* ...and from the end of the row where it has no room on either side */
+@container canvas-toolbar (max-width: 491px) {
+  .canvas-actions .connection-filters {
+    position: static;
+  }
+
+  .canvas-actions .filters-dropdown {
+    right: 0;
+    left: auto;
   }
 }
 
