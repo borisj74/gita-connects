@@ -29,7 +29,7 @@ Draw your own connections, filter by type, and save networks for later.
   concepts and your notes, never the translation. See [Check with AI](#check-with-ai)
 - **Filtering** — show/hide connection types; selection persists across reloads
 - **Verse detail** — Sanskrit, transliteration, translation, theme, concepts, and purport
-- **Search palette** — `Cmd/Ctrl+K` to jump to any verse; `Cmd/Ctrl+S` to save the network
+- **Search** — in the side pane; `Cmd/Ctrl+K` or `/` to jump to any verse; `Cmd/Ctrl+S` to save the network
 - **Save / load networks** — named snapshots in `localStorage`
 - **Light and dark themes**
 - **Privacy, terms and cookies** — `/privacy`, `/terms` and `/cookies`, linked from the sidebar,
@@ -136,7 +136,7 @@ src/
   connectionTypes.ts    predefined + custom types, localStorage helpers
   suggestions.ts        connection suggestions
   components/           VerseNetwork, VerseDetail, ChapterSidebar,
-                        SearchPalette, ConnectionDialog, SaveLoadControls, ...
+                        PaneSearch, ConnectionDialog, SaveLoadControls, ...
   hooks/                useMediaQuery, useBottomSheet
   test/setup.ts         jsdom setup: matchMedia + ResizeObserver stubs
   **/*.test.ts(x)       tests live beside the code they cover

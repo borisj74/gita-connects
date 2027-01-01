@@ -78,7 +78,7 @@ export const TOUR_STEPS: TourStep[] = [
       ctx.isMobile
         ? 'Tap search to find a verse by number, like 2.47, or by an idea, like duty.'
         : 'Search by verse number, like 2.47, or by an idea, like duty. ⌘K jumps here from anywhere.',
-    targets: () => ['.sf-field', '.sf-toggle'],
+    targets: () => ['.sidebar-wrapper:not(.collapsed) .sf-field', '.canvas-toolbar .sf-field', '.sf-toggle'],
   },
   {
     id: 'keep',

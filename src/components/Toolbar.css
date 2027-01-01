@@ -96,16 +96,9 @@
   top: 12px;
   left: 20px;
   right: 20px;
-  /* Two tracks: the tools take exactly what they need on the right, and the
-     search is centred in everything left over. Three tracks with 1fr on the
-     outside looks like it would centre the field, but a 1fr track still
-     respects its content's minimum width, so the tools push their track wider
-     and the field drifts — by 160px one way at 1920 and 91px the other at
-     1280. This is stable at every width instead. */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  /* The search is taller than the buttons, so centre rather than top-align */
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
   z-index: var(--z-sticky);
   pointer-events: none;
@@ -115,17 +108,74 @@
   pointer-events: auto;
 }
 
-/* Chapters FAB (12px + 114px) and the brand mark sit in the row when the sidebar is closed */
+/* Makes room for the box that opens the side pane: 20px + 88px + the gap */
 .canvas-toolbar.sidebar-collapsed {
-  left: 174px;
+  left: 118px;
 }
 
-/* ---- Search field: centred in the space before the tools ---- */
-.tb-search-slot {
-  grid-column: 1;
-  justify-self: center;
-  width: min(420px, 100%);
-  min-width: 0;
+/* Where the row is too narrow for every button, by the width of the canvas
+   and not of the window, Auto Arrange, Sky and Study keep only their icons.
+   Their names stay for screen readers. */
+@media (min-width: 769px) {
+  .canvas-toolbar {
+    container: canvas-toolbar / inline-size;
+    /* Its menus open over "What your network says" */
+    z-index: calc(var(--z-sticky) + 1);
+  }
+}
+
+/* All the names need 612px, or 714px with Study among them */
+@container canvas-toolbar (max-width: 626px) {
+  .tb-button:has(> .tb-label) {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .tb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container canvas-toolbar (max-width: 728px) {
+  .has-study .tb-button:has(> .tb-label) {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .has-study .tb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Narrower still, in a small window with the side pane open: the two menus
+   keep their names and give up the count and the arrows. */
+@container canvas-toolbar (max-width: 545px) {
+  .canvas-actions {
+    gap: 6px;
+  }
+
+  .canvas-actions .tb-button-muted,
+  .canvas-actions .tb-chevron {
+    display: none;
+  }
+}
+
+/* Link types opens from its left edge where the canvas has no room on that side */
+@container canvas-toolbar (max-width: 920px) {
+  .canvas-actions .filters-dropdown {
+    right: auto;
+    left: 0;
+  }
 }
 
 .tb-kbd {
@@ -141,8 +191,6 @@
 
 /* ---- Right tool group ---- */
 .canvas-actions {
-  grid-column: 2;
-  justify-self: end;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -410,8 +458,7 @@ a.tb-menu-item {
   }
 
   .tb-search-slot {
-    justify-self: start;
-    width: auto;
+    margin-right: auto;
   }
 
   .canvas-actions {

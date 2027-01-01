@@ -1,15 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from 'reactflow';
 import type { Node, Edge } from 'reactflow';
-import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, PanelRightOpen, Search, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
 import { useAppView } from './hooks/useAppView.js';
 import { useOpenNetwork } from './hooks/useOpenNetwork.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
-import BrandLogo, { BrandMark } from './components/BrandLogo.js';
+import BrandLogo from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
 import CanvasCredit from './components/CanvasCredit.js';
 import VerseDetail from './components/VerseDetail.js';
+import PaneSearch from './components/PaneSearch.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
 import type { SavedNetwork } from './components/SavedNetworksDialog.js';
@@ -141,7 +142,29 @@ function App() {
     () => (localStorage.getItem('gita-connects-theme') as 'light' | 'dark') || 'light',
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Search: in the side pane, or on a phone in the toolbar.
   const searchRef = useRef<SearchFieldRef>(null);
+  const [paneQuery, setPaneQuery] = useState('');
+  const focusSearch = useCallback(() => {
+    if (!isMobile) setSidebarOpen(true);
+    searchRef.current?.focus();
+  }, [isMobile]);
+  // The button that was pressed goes away with the pane, or with the box that
+  // opens it, so the focus moves to the one that undoes it.
+  const closePaneRef = useRef<HTMLButtonElement>(null);
+  const openPaneRef = useRef<HTMLButtonElement>(null);
+  const openPane = () => {
+    setSidebarOpen(true);
+    requestAnimationFrame(() => closePaneRef.current?.focus());
+  };
+  const closePane = () => {
+    setSidebarOpen(false);
+    requestAnimationFrame(() => openPaneRef.current?.focus());
+  };
+  const showChapters = useCallback(() => {
+    setPaneQuery('');
+    setSidebarOpen(true);
+  }, []);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [clearedToast, setClearedToast] = useState<{ verses: number; links: number } | null>(null);
   const [removedLinksToast, setRemovedLinksToast] = useState<string | null>(null);
@@ -307,6 +330,8 @@ function App() {
           (e.target as HTMLElement).blur();
         } else if (selectedVerseId) {
           setSelectedVerseId(null);
+        } else if (paneQuery) {
+          setPaneQuery('');
         } else if (conceptFilter) {
           setConceptFilter(null);
         }
@@ -316,7 +341,7 @@ function App() {
       // Cmd/Ctrl+K — jump to the search field (works anywhere)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchRef.current?.focus();
+        focusSearch();
         return;
       }
 
@@ -332,7 +357,7 @@ function App() {
       // "/" — jump to the search field
       if (e.key === '/') {
         e.preventDefault();
-        searchRef.current?.focus();
+        focusSearch();
         return;
       }
 
@@ -365,11 +390,13 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [skyOpen, selectedVerseId, shortcutsOpen, conceptFilter, handleOpenNote, toggleInsights, openHelp]);
+  }, [skyOpen, selectedVerseId, shortcutsOpen, conceptFilter, paneQuery, focusSearch, handleOpenNote, toggleInsights, openHelp]);
 
   // Clicking the active chip again clears the filter.
   const handleConceptSelect = useCallback((concept: string) => {
     setConceptFilter((prev) => (prev === concept ? null : concept));
+    // Its verses are listed with the chapters, so those have to show.
+    setPaneQuery('');
   }, []);
 
   const conceptMatchCount = useMemo(
@@ -613,7 +640,8 @@ function App() {
   // Each stop gets the screen it talks about: the chapters list open for its
   // stop, the verse open for "Read the verse", and the panel out of the way otherwise.
   const enterTourStep = useCallback((stepId: string, focusId: string | null) => {
-    if (stepId === 'chapters' && !isMobile) setSidebarOpen(true);
+    if (!isMobile && stepId === 'chapters') showChapters();
+    if (!isMobile && stepId === 'search') setSidebarOpen(true);
     if (stepId === 'read') {
       const verse = focusId ?? [...networkVersesRef.current][0] ?? null;
       setSelectedVerseId(verse);
@@ -621,7 +649,7 @@ function App() {
     } else {
       setSelectedVerseId(null);
     }
-  }, [isMobile]);
+  }, [isMobile, showChapters]);
   const closeTour = useCallback((status: TourStatus) => {
     saveTourStatus(status);
     setTour(null);
@@ -631,51 +659,86 @@ function App() {
   const showSidebarBackdrop = isMobile && sidebarOpen;
   const showDetailBackdrop = isMobile && !!selectedVerseId;
 
+  const chaptersPane = (
+    <>
+      <div className="section-header">
+        <div className="section-info">
+          <h2 className="section-title">Chapters & Verses</h2>
+          <p className="section-subtitle">
+            {conceptFilter
+              ? `${conceptMatchCount} verse${conceptMatchCount === 1 ? '' : 's'} share this concept`
+              : isMobile
+                ? 'Tap verses to read, or + to add to canvas'
+                : 'Drag verses to explore connections'}
+          </p>
+        </div>
+        {isMobile && (
+          <button
+            className="sidebar-toggle"
+            onClick={() => setSidebarOpen(false)}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelRightOpen size={18} />
+          </button>
+        )}
+      </div>
+      {/* On a wide screen it stays while the pane is closed, and keeps its place. */}
+      {(sidebarOpen || !isMobile) && (
+        <ChapterSidebar
+          key={conceptFilter ?? 'all'}
+          conceptFilter={conceptFilter}
+          onConceptSelect={handleConceptSelect}
+          onClearConceptFilter={() => setConceptFilter(null)}
+          onVerseSelect={handleVerseSelect}
+          selectedVerseId={selectedVerseId}
+          networkVerses={networkVerses}
+          isMobile={isMobile}
+          onAddToNetwork={handleAddVerseToNetwork}
+        />
+      )}
+    </>
+  );
+
   return (
     <div
       className={`app ${isMobile ? 'is-mobile' : ''} ${showStudy ? 'study-open' : ''} ${showStudy && !selectedVerseId ? 'study-on-top' : ''}`}
     >
       <div className="app-body" inert={skyOpen}>
-        <div className={`sidebar-wrapper ${isMobile ? 'sidebar-drawer' : ''} ${!sidebarOpen ? 'collapsed' : ''}`}>
+        <div
+          className={`sidebar-wrapper ${isMobile ? 'sidebar-drawer' : ''} ${!sidebarOpen ? 'collapsed' : ''}`}
+          inert={!sidebarOpen}
+        >
           <div className="sidebar-brand">
             <BrandLogo />
+            {!isMobile && (
+              <button
+                ref={closePaneRef}
+                type="button"
+                className="pane-button"
+                onClick={closePane}
+                title="Close side pane (B)"
+                aria-label="Close side pane"
+              >
+                <PanelLeftClose size={18} />
+              </button>
+            )}
           </div>
-          <div className="section-header">
-            <div className="section-info">
-              <h2 className="section-title">Chapters & Verses</h2>
-              <p className="section-subtitle">
-                {conceptFilter
-                  ? `${conceptMatchCount} verse${conceptMatchCount === 1 ? '' : 's'} share this concept`
-                  : isMobile
-                    ? 'Tap verses to read, or + to add to canvas'
-                    : 'Drag verses to explore connections'}
-              </p>
-            </div>
-            <button
-              className="sidebar-toggle"
-              onClick={() => setSidebarOpen(false)}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-            >
-              <PanelRightOpen size={18} />
-            </button>
-          </div>
-          {sidebarOpen && (
-            <ChapterSidebar
-              key={conceptFilter ?? 'all'}
-              conceptFilter={conceptFilter}
-              onConceptSelect={handleConceptSelect}
-              onClearConceptFilter={() => setConceptFilter(null)}
+          {isMobile ? chaptersPane : (
+            <PaneSearch
+              ref={searchRef}
+              query={paneQuery}
+              onQueryChange={setPaneQuery}
               onVerseSelect={handleVerseSelect}
-              selectedVerseId={selectedVerseId}
+              onAddVerse={handlePlaceFromSearch}
               networkVerses={networkVerses}
-              isMobile={isMobile}
-              onAddToNetwork={handleAddVerseToNetwork}
-            />
+            >
+              {chaptersPane}
+            </PaneSearch>
           )}
         </div>
 
-        {!sidebarOpen && (
+        {!sidebarOpen && isMobile && (
           <button
             className="sidebar-toggle sidebar-floating-toggle chapters-fab"
             onClick={() => setSidebarOpen(true)}
@@ -683,23 +746,46 @@ function App() {
             aria-label="Browse chapters"
           >
             <BookOpen size={18} />
-            <span className="chapters-fab-label">Chapters</span>
           </button>
         )}
 
-        {!sidebarOpen && !isMobile && <BrandMark className="brand-mark-floating" />}
+        {!sidebarOpen && !isMobile && (
+          <div className="pane-tools">
+            <button
+              ref={openPaneRef}
+              type="button"
+              className="pane-button"
+              onClick={openPane}
+              title="Open side pane (B)"
+              aria-label="Open side pane"
+            >
+              <PanelLeftOpen size={18} />
+            </button>
+            <button
+              type="button"
+              className="pane-button"
+              onClick={focusSearch}
+              title="Search verses (/)"
+              aria-label="Search verses"
+            >
+              <Search size={18} />
+            </button>
+          </div>
+        )}
 
         <div className="main-content">
-          {/* Toolbar row: search centred, canvas tools to its right */}
-          <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}>
-          <div className="tb-search-slot">
-            <SearchField
-              ref={searchRef}
-              onVerseSelect={handleVerseSelect}
-              onAddVerse={handlePlaceFromSearch}
-              networkVerses={networkVerses}
-            />
-          </div>
+          {/* Canvas tools on the right; on a phone, search on the left */}
+          <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''} ${study ? 'has-study' : ''}`}>
+          {isMobile && (
+            <div className="tb-search-slot">
+              <SearchField
+                ref={searchRef}
+                onVerseSelect={handleVerseSelect}
+                onAddVerse={handlePlaceFromSearch}
+                networkVerses={networkVerses}
+              />
+            </div>
+          )}
 
           {/* Canvas tools, top-right */}
           <div className="canvas-actions">
@@ -723,7 +809,7 @@ function App() {
               title="Arrange verses automatically"
             >
               <LayoutGrid size={15} />
-              Auto Arrange
+              <span className="tb-label">Auto Arrange</span>
             </button>
             <button
               type="button"
@@ -732,7 +818,7 @@ function App() {
               title="See all 701 verses as a night sky"
             >
               <Telescope size={15} />
-              Sky
+              <span className="tb-label">Sky</span>
             </button>
             {study && (
               <button
@@ -743,7 +829,7 @@ function App() {
                 title={studyPanelOpen ? 'Hide the study panel' : 'Show the study panel'}
               >
                 <NotebookPen size={15} />
-                Study
+                <span className="tb-label">Study</span>
               </button>
             )}
             <div className="tb-desktop-only" data-tour="networks">
@@ -951,7 +1037,7 @@ function App() {
                 hideHints={tour !== null}
                 onEdgesRemoved={handleEdgesRemoved}
                 sidebarOpen={sidebarOpen}
-                onOpenChapters={() => setSidebarOpen(true)}
+                onOpenChapters={showChapters}
                 onShowHelp={() => openHelp('shortcuts')}
                 onShowConnectionGuide={openConnectionGuide}
                 isMobile={isMobile}
