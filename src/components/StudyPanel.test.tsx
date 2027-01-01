@@ -62,6 +62,30 @@ describe('the study panel', () => {
     expect(screen.getByText('Not placed yet (1)')).toBeInTheDocument();
   });
 
+  it('calls each part of the answer a topic, in every word seen or read aloud', async () => {
+    const { user, study } = setup();
+    expect(screen.getByRole('heading', { name: 'Your answer' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add a topic' }));
+    expect(screen.getAllByRole('textbox', { name: 'Topic' })).toHaveLength(3);
+    expect(screen.getAllByPlaceholderText('Name this topic, like: The self goes on')).toHaveLength(3);
+    const panel = screen.getByRole('complementary');
+    const words = () =>
+      [panel, ...panel.querySelectorAll('*')]
+        .flatMap((e) => ['aria-label', 'title', 'placeholder'].map((a) => e.getAttribute(a) ?? ''))
+        .concat(panel.textContent ?? '')
+        .join(' ');
+    expect(words()).not.toMatch(/heading/i);
+    for (const name of ['Remove topic First', 'Remove topic Second', 'Remove topic']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('title', 'Remove this topic. Its verses stay in the study.');
+      await user.click(button);
+      expect(words()).toContain('Topic removed.');
+    }
+    expect(study().outline).toEqual([]);
+    expect(screen.getByText('Group your verses by topic. Each topic is one part of your answer.')).toBeInTheDocument();
+    expect(words()).not.toMatch(/heading/i);
+  });
+
   it('moves a verse by keyboard, across headings and out, and says where it is', async () => {
     const { user, lists } = setup();
     screen.getByRole('button', { name: 'Move 2.13' }).focus();
@@ -79,7 +103,7 @@ describe('the study panel', () => {
 
   it('moves a heading by keyboard', async () => {
     const { user, study } = setup();
-    screen.getByRole('button', { name: 'Move heading Second' }).focus();
+    screen.getByRole('button', { name: 'Move topic Second' }).focus();
     await user.keyboard(' {ArrowUp}');
     expect(study().outline.map((h) => h.title)).toEqual(['Second', 'First']);
   });
@@ -103,7 +127,7 @@ describe('the study panel', () => {
 
   it('removes a heading without losing its verses, and finds a card', async () => {
     const { user, onShowVerse } = setup();
-    await user.click(screen.getByRole('button', { name: 'Remove heading First' }));
+    await user.click(screen.getByRole('button', { name: 'Remove topic First' }));
     expect(screen.getByText('Not placed yet (3)')).toBeInTheDocument();
     await user.click(within(screen.getByRole('complementary')).getAllByTitle('Show the card on the canvas')[0]);
     expect(onShowVerse).toHaveBeenCalledWith('2.13');
@@ -291,7 +315,7 @@ describe('rows that slide', () => {
     pointer('pointerup', grip, 380);
     expect(lists()).toEqual(['2.22 2.13', '']);
 
-    const heading = screen.getByRole('button', { name: 'Move heading Second' });
+    const heading = screen.getByRole('button', { name: 'Move topic Second' });
     pointer('pointerdown', heading, 430);
     pointer('pointermove', heading, 210);
     expect(space()).toEqual([200, 30]);
@@ -409,7 +433,7 @@ describe('an empty heading, and a phone', () => {
   it('moves a verse by choosing a heading', async () => {
     const { user, lists } = setup({ isMobile: true });
     expect(screen.getByText('Move a verse here.')).toBeInTheDocument();
-    const menu = screen.getByRole('combobox', { name: 'Move 8.6 to a heading' });
+    const menu = screen.getByRole('combobox', { name: 'Move 8.6 to a topic' });
     expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['Move to…', 'First', 'Second']);
     await user.selectOptions(menu, 'Second');
     expect(lists()).toEqual(['2.13 2.22', '8.6']);

@@ -4,7 +4,7 @@ import type { VerseNetworkRef } from '../components/VerseNetwork.js';
 import type { Autosave } from '../autosave.js';
 import { plainNode, sameContent, updatedNetwork } from '../networkContent.js';
 import { getNetworks, newNetworkId, setNetworks, subscribeNetworks } from '../networksStore.js';
-import { nameFromQuestion, newStudy, parseStudy } from '../study.js';
+import { addHeading, nameFromQuestion, newStudy, parseStudy } from '../study.js';
 
 /** A study is written this long after the last change to it. */
 const SAVE_AFTER_MS = 500;
@@ -104,7 +104,8 @@ export function useOpenNetwork(canvas: RefObject<VerseNetworkRef | null>, onNoti
     flush();
     const before = getNetworks();
     const state = net.getNetworkState();
-    const study = newStudy(question);
+    // One empty topic from the start, so it is clear where verses go.
+    const study = addHeading(newStudy(question), 'h0');
     const made = (over: Partial<SavedNetwork>): SavedNetwork => ({
       id: newNetworkId(),
       name: nameFromQuestion(question),

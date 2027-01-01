@@ -121,6 +121,12 @@ describe('starting a study', () => {
     expect(getNetworks().map((n) => [n.nodes.length, !!n.study])).toEqual([[1, false], [0, true]]);
   });
 
+  it('has one empty topic to put verses under', () => {
+    const { result } = setup();
+    act(() => void result.current.start('Q', false));
+    expect(getNetworks()[0].study!.outline).toEqual([{ id: 'h0', title: '', verses: [] }]);
+  });
+
   it('makes a separate study from the verses of another one', () => {
     const { result } = setup();
     act(() => void result.current.start('First', false));

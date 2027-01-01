@@ -147,7 +147,7 @@ export default function StudyPanel({
   });
 
   const titleOf = (id: string | null) =>
-    id === null ? 'Not placed yet' : study.outline.find((h) => h.id === id)?.title || 'untitled heading';
+    id === null ? 'Not placed yet' : study.outline.find((h) => h.id === id)?.title || 'untitled topic';
   const gripOf = (row: Held) => `[data-grip="${row.kind}-${CSS.escape(row.id)}"]`;
 
   const place = (verse: string, to: Spot, thenOn = gripOf({ kind: 'verse', id: verse })) => {
@@ -164,7 +164,7 @@ export default function StudyPanel({
       const before = up ? all[at - 1] : all[at + 2] ?? null;
       keepFocus(gripOf(row));
       onEdit((s) => moveHeading(s, row.id, before));
-      setSaid(`${titleOf(row.id)}: heading ${up ? at : at + 2} of ${all.length}`);
+      setSaid(`${titleOf(row.id)}: topic ${up ? at : at + 2} of ${all.length}`);
       return;
     }
     const lists = view.sections.map((s) => ({ id: s.heading.id, verses: s.verses }));
@@ -513,7 +513,7 @@ export default function StudyPanel({
               </span>
               {/* The phone's own list of choices, under a small button */}
               <select
-                aria-label={`Move ${id} to a heading`}
+                aria-label={`Move ${id} to a topic`}
                 value=""
                 onChange={(e) => {
                   // On to the next verse without a place, or along with the last one.
@@ -527,7 +527,7 @@ export default function StudyPanel({
               >
                 <option value="" disabled>Move to…</option>
                 {study.outline.map((h) => (
-                  <option key={h.id} value={h.id}>{h.title || 'Untitled heading'}</option>
+                  <option key={h.id} value={h.id}>{h.title || 'Untitled topic'}</option>
                 ))}
               </select>
             </span>
@@ -625,9 +625,9 @@ export default function StudyPanel({
         />
 
         <section className="study-block" aria-labelledby="study-outline">
-          <h3 id="study-outline" className="vd-label">Outline</h3>
+          <h3 id="study-outline" className="vd-label">Your answer</h3>
           {study.outline.length === 0 && (
-            <p className="study-empty" data-slide="hint">Add a heading for each part of your answer, then put verses under it.</p>
+            <p className="study-empty" data-slide="hint">Group your verses by topic. Each topic is one part of your answer.</p>
           )}
           {view.sections.map(({ heading, verses: ids }) => (
             <div
@@ -636,12 +636,12 @@ export default function StudyPanel({
               data-heading={heading.id}
             >
               <div className="study-heading" data-slide={`heading-${heading.id}`}>
-                <button {...grip({ kind: 'heading', id: heading.id }, `Move heading ${heading.title}`)}>
+                <button {...grip({ kind: 'heading', id: heading.id }, `Move topic ${heading.title}`.trim())}>
                   <GripVertical size={14} aria-hidden="true" />
                 </button>
                 <LiveField
-                  label="Heading"
-                  placeholder="Name this heading"
+                  label="Topic"
+                  placeholder="Name this topic, like: The self goes on"
                   value={heading.title}
                   maxLength={HEADING_MAX}
                   singleLine
@@ -652,10 +652,10 @@ export default function StudyPanel({
                   className="study-remove"
                   onClick={() => {
                     onEdit((s) => removeHeading(s, heading.id));
-                    setSaid(`Heading removed. ${ids.length ? 'Its verses are under Not placed yet.' : ''}`);
+                    setSaid(`Topic removed. ${ids.length ? 'Its verses are under Not placed yet.' : ''}`);
                   }}
-                  aria-label={`Remove heading ${heading.title}`}
-                  title="Remove heading. Its verses stay in the study."
+                  aria-label={`Remove topic ${heading.title}`.trim()}
+                  title="Remove this topic. Its verses stay in the study."
                 >
                   <X size={14} />
                 </button>
@@ -670,7 +670,7 @@ export default function StudyPanel({
           <div data-slide="add">
             <button type="button" className="study-link study-add" onClick={add}>
               <Plus size={14} aria-hidden="true" />
-              Add a heading
+              Add a topic
             </button>
           </div>
         </section>

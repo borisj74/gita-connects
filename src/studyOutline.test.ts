@@ -73,6 +73,18 @@ Other connections
 `);
   });
 
+  it('leaves out a topic without a name or verses, and keeps one that has either', () => {
+    let t = addHeading(addHeading(addHeading(newStudy('Q'), 'h0'), 'n', 'Only a name'), 'v');
+    expect(outlineOf(addHeading(newStudy('Q'), 'h0'), [], [], TYPES).sections).toEqual([]);
+    t = placeVerse(t, '2.13', 'v');
+    const here = outlineOf(t, ['2.13'], [], TYPES);
+    expect(here.sections.map((x) => x.title)).toEqual(['Only a name', '']);
+    expect(outlineAsText(here)).toContain(`Untitled topic\n2.13  ${getVerse('2.13')!.theme}`);
+    expect(outlineAsText(here)).not.toMatch(/heading/i);
+    // Its only verse is off the canvas.
+    expect(outlineOf(t, [], [], TYPES).sections.map((x) => x.title)).toEqual(['Only a name']);
+  });
+
   it('loses none of my reasons, and says how many verses it left out', () => {
     for (const e of edges) expect(text).toContain(reasonOf(e));
     expect(outline.leftOut).toBe(1);

@@ -52,7 +52,7 @@ export async function buildStudyPdf(outline: Outline, types: ConnectionTypeDef[]
 
   write(outline.question, { size: 21, lead: 27, bold: true });
   for (const s of outline.sections) {
-    heading(s.title || 'Untitled heading');
+    heading(s.title || 'Untitled topic');
     for (const v of s.verses) {
       room(34);
       write(`${v.id}   ${v.theme}`.trim(), { bold: true, color: ACCENT });

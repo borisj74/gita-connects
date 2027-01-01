@@ -85,7 +85,7 @@ export default function ClearCanvasDialog({
               This removes <strong>{plural(verseCount, 'verse')}</strong> and{' '}
               <strong>{plural(linkCount, 'link')}</strong> from{' '}
               {isStudy
-                ? 'this study. Your question, headings and conclusion stay, and you can undo this.'
+                ? 'this study. Your question, topics and conclusion stay, and you can undo this.'
                 : 'the canvas. Your saved networks are not affected, and you can undo this.'}
             </p>
           </div>

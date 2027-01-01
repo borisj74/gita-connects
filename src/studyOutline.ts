@@ -50,6 +50,7 @@ export function outlineOf(
     return { from: e.source, to: e.target, type, kind: getTypeLabel(types, type) || type, reason: reasonOf(e).trim() };
   };
   const shown = new Set<string>();
+  // A topic without a name or verses, such as the one a study starts with, says nothing yet.
   const sections = view.sections.map(({ heading, verses }) => ({
     title: heading.title.trim(),
     verses: verses.map((id, i): OutlineVerse => {
@@ -57,7 +58,7 @@ export function outlineOf(
       next.forEach((e) => shown.add(e.id));
       return { id, theme: getVerse(id)?.theme ?? '', reason: reasonFor(study, id).trim(), toNext: next.map(link) };
     }),
-  }));
+  })).filter((s) => s.title || s.verses.length > 0);
 
   const order = new Map(view.sections.flatMap((s) => s.verses).map((v, i) => [v, i]));
   const first = (e: Edge) => Math.min(order.get(e.source) ?? Infinity, order.get(e.target) ?? Infinity);
@@ -85,7 +86,7 @@ const linkLine = (l: OutlineLink) => `${l.from} → ${l.to}  ${l.kind}${l.reason
 export function outlineAsText(o: Outline): string {
   const blocks: string[] = [o.question];
   for (const s of o.sections) {
-    const lines = [s.title || 'Untitled heading'];
+    const lines = [s.title || 'Untitled topic'];
     for (const v of s.verses) {
       lines.push(`${v.id}  ${v.theme}`.trim());
       if (v.reason) lines.push(indent(v.reason));
