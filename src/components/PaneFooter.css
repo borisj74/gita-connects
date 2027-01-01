@@ -10,11 +10,6 @@
   font-size: 12px;
 }
 
-.sidebar-legal .book-note {
-  flex-basis: 100%;
-  margin-top: 2px;
-}
-
 .sidebar-legal a {
   color: var(--ink-muted);
   text-decoration: none;
