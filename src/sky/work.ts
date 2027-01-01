@@ -1,4 +1,5 @@
 import type { Edge, Node } from 'reactflow';
+import { mergeStudies, type Study } from '../study.js';
 
 /**
  * What the reader has made in the sky, and every change they can make to it.
@@ -23,6 +24,8 @@ export interface SkyLine {
   /** Kept for a kind of line that no longer exists on this device. */
   label?: string;
   color?: string;
+  /** Anything else the canvas keeps on the line. The sky only carries it. */
+  extra?: Readonly<Record<string, unknown>>;
 }
 
 /** A constellation with a name. It is a saved network; `id` is the network's id. */
@@ -34,6 +37,8 @@ export interface NamedSky {
   nodes: readonly Node[];
   /** Links added on the canvas that the sky already shows as the app's own. */
   otherEdges: readonly Edge[];
+  /** Its study, if the reader made it one on the canvas. The sky only carries it. */
+  study?: Study;
 }
 
 export interface SkyWork {
@@ -160,8 +165,10 @@ export function addLine(work: SkyWork, line: Omit<SkyLine, 'home'>): SkyWork {
     names: work.names.flatMap((n) => {
       if (n.id === lost) return [];
       if (n.id !== home) return [n];
+      const study = mergeStudies(n.study, gone.study);
       return [{
         ...n,
+        ...(study && { study }),
         nodes: unionById(n.nodes, gone.nodes),
         otherEdges: unionById(n.otherEdges, gone.otherEdges),
       }];
@@ -224,7 +231,7 @@ function cutLine(work: SkyWork, id: string): SkyWork {
     if (n.id !== home) return [n];
     const next = releaseCards(n, left, kept);
     // Its last line has gone. Keep it only if the canvas put something else in it.
-    return kept.length || next.nodes.length ? [next] : [];
+    return kept.length || next.nodes.length || next.study ? [next] : [];
   });
   return { ...work, lines, names };
 }
@@ -236,15 +243,22 @@ export function removeGroup(work: SkyWork, key: string): SkyWork {
   return {
     ...work,
     lines: work.lines.filter((l) => !ids.has(l.id)),
-    names: work.names.filter((n) => n.id !== key),
+    // A study is more than its lines, and the sky cannot show the rest: its
+    // writing and cards stay in Networks, where deleting asks first.
+    names: work.names.filter((n) => n.id !== key || n.study),
     gathered: without(work.gathered, key),
   };
 }
 
 export function setNote(work: SkyWork, id: string, text: string): SkyWork {
-  const note = text.trim().slice(0, NOTE_MAX);
   const line = work.lines.find((l) => l.id === id);
-  if (!line || line.note === note) return work;
+  if (!line) return work;
+  // The canvas allows longer reasons, over several lines. Text the reader did
+  // not change comes back without its line breaks; leave it as it was.
+  const flat = (s: string) => s.replace(/[\r\n]/g, '').trim();
+  if (flat(text) === flat(line.note)) return work;
+  const note = text.trim().slice(0, NOTE_MAX);
+  if (line.note === note) return work;
   return { ...work, lines: work.lines.map((l) => (l.id === id ? { ...l, note } : l)) };
 }
 

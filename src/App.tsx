@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from 'reactflow';
 import type { Node, Edge } from 'reactflow';
-import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope } from 'lucide-react';
+import { PanelRightOpen, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
 import { useAppView } from './hooks/useAppView.js';
+import { useOpenNetwork } from './hooks/useOpenNetwork.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
 import BrandLogo, { BrandMark } from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
@@ -11,7 +12,10 @@ import CanvasCredit from './components/CanvasCredit.js';
 import VerseDetail from './components/VerseDetail.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
 import ConnectionFilters from './components/ConnectionFilters.js';
+import type { SavedNetwork } from './components/SavedNetworksDialog.js';
 import SaveLoadControls, { type SaveLoadControlsRef } from './components/SaveLoadControls.js';
+import StudyPanel, { type StudyDropZone } from './components/StudyPanel.js';
+import NewStudyDialog from './components/NewStudyDialog.js';
 import OverflowMenu from './components/OverflowMenu.js';
 import ClearCanvasDialog from './components/ClearCanvasDialog.js';
 import UndoToast from './components/UndoToast.js';
@@ -39,7 +43,9 @@ import AccountDialog from './components/AccountDialog.js';
 import NetworkInsights from './components/NetworkInsights.js';
 import { cloudEnabled } from './cloud/supabase.js';
 import { useSession, accountLabel } from './cloud/useSession.js';
-import { startSync, stopSync } from './cloud/sync.js';
+import { startSync, stopSync, useSyncStatus } from './cloud/sync.js';
+import type { Study } from './study.js';
+import { leftOutNote, outlineAsText, outlineOf } from './studyOutline.js';
 import {
   persistWithSignal, useRemoteSettingsVersion, readPreferences, readCustomTypes,
 } from './settingsStore.js';
@@ -66,6 +72,12 @@ function App() {
   const noteVerseIds = useMemo(() => new Set(Object.keys(notes)), [notes]);
   const [noteEdit, setNoteEdit] = useState<{ verseId: string; seq: number } | null>(null);
   const [noteToast, setNoteToast] = useState<string | null>(null);
+  // A study is a saved network with a question, an outline and a conclusion.
+  // The canvas owns it, so undo covers cards and text alike; this is its echo.
+  const [study, setStudy] = useState<Study | null>(null);
+  const [studyPanelOpen, setStudyPanelOpen] = useState(true);
+  /** The "New study" dialog, and the name the canvas would first be saved under. */
+  const [newStudy, setNewStudy] = useState<{ keepAs: string | null } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   // "What your network says" can be hidden outright (× on the panel); the ⋯
@@ -133,6 +145,7 @@ function App() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [clearedToast, setClearedToast] = useState<{ verses: number; links: number } | null>(null);
   const [removedLinksToast, setRemovedLinksToast] = useState<string | null>(null);
+  const [removedVerse, setRemovedVerse] = useState<string | null>(null);
   // Pending autosave from a previous session, until the user restores or declines.
   const [pendingRestore, setPendingRestore] = useState<Autosave | null>(() => readAutosave());
   const [autosaveStatus, setAutosaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -148,6 +161,8 @@ function App() {
   const openConnectionGuide = useCallback(() => openHelp('kinds'), [openHelp]);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const verseNetworkRef = useRef<VerseNetworkRef>(null);
+  const studyDropZone = useRef<StudyDropZone>(null);
+  const openNetwork = useOpenNetwork(verseNetworkRef, setNoteToast);
   // The guided tour: a welcome on the first visit, and a replay from the menu.
   // `run` remounts it so a replay starts clean.
   const [tour, setTour] = useState<{ startAt: 'welcome' | 'tour'; run: number } | null>(
@@ -243,7 +258,8 @@ function App() {
 
   useEffect(() => {
     if (!noteToast) return;
-    const t = setTimeout(() => setNoteToast(null), 2500);
+    // Longer messages stay long enough to read.
+    const t = setTimeout(() => setNoteToast(null), Math.max(2500, noteToast.length * 70));
     return () => clearTimeout(t);
   }, [noteToast]);
 
@@ -418,9 +434,10 @@ function App() {
 
   const handleRestoreSession = useCallback(() => {
     if (!pendingRestore) return;
-    verseNetworkRef.current?.loadNetwork(pendingRestore.nodes, pendingRestore.edges);
+    openNetwork.restore(pendingRestore);
+    setStudyPanelOpen(true);
     setPendingRestore(null);
-  }, [pendingRestore]);
+  }, [pendingRestore, openNetwork]);
 
   const handleStartFresh = useCallback(() => {
     clearAutosave();
@@ -482,6 +499,15 @@ function App() {
   }, []);
   const dismissRemovedLinks = useCallback(() => setRemovedLinksToast(null), []);
 
+  const removeFromStudy = (verseId: string) => {
+    verseNetworkRef.current?.removeFromStudy(verseId);
+    setClearedToast(null);
+    setRemovedLinksToast(null);
+    setRemovedVerse(verseId);
+  };
+  // Also when anything else is done or undone: Undo must mean this removal.
+  const dismissRemovedVerse = useCallback(() => setRemovedVerse(null), []);
+
   // The toast only makes sense while the canvas is still empty — if the user
   // undoes via ⌘Z or adds a verse, it has nothing left to offer.
   const handleNetworkVersesChange = useCallback((verses: Set<string>) => {
@@ -495,10 +521,61 @@ function App() {
   };
 
 
-  const handleLoadNetwork = (nodes: Node[], edges: Edge[], selectedId: string | null) => {
-    if (verseNetworkRef.current?.loadNetwork) {
-      verseNetworkRef.current.loadNetwork(nodes, edges);
-      setSelectedVerseId(selectedId);
+  const handleLoadNetwork = (_n: Node[], _e: Edge[], selectedId: string | null, network: SavedNetwork) => {
+    openNetwork.load(network);
+    setPendingRestore(null);
+    setStudyPanelOpen(true);
+    // A study opens on its outline, not under a verse.
+    setSelectedVerseId(network.study ? null : selectedId);
+  };
+
+  const openNewStudy = () => {
+    setMobileMenuOpen(false);
+    setNewStudy({ keepAs: openNetwork.nameToKeep() });
+  };
+  const closeNewStudy = useCallback(() => setNewStudy(null), []);
+  const startStudy = (question: string, useCanvas: boolean) => {
+    if (!openNetwork.start(question, useCanvas)) return false;
+    setNewStudy(null);
+    setPendingRestore(null);
+    setSelectedVerseId(null);
+    setStudyPanelOpen(true);
+    return true;
+  };
+
+  // The sky reads the saved networks, so it gets the study as it is now.
+  useEffect(() => {
+    if (skyOpen) openNetwork.flush();
+  }, [skyOpen, openNetwork]);
+
+  const sync = useSyncStatus();
+  const studyStatus =
+    openNetwork.saveState === 'failed'
+      ? "Not saved: this browser's storage is full"
+      : openNetwork.saveState === 'saving' || (session && (sync.pending || sync.status === 'syncing'))
+        ? 'Saving…'
+        : session && (sync.status === 'error' || !sync.studies)
+          ? 'Saved on this device'
+          : 'Saved';
+
+  const studyOutline = () => outlineOf(study!, [...networkVerses], networkEdges, renderableTypes);
+  const copyOutline = async () => {
+    const outline = studyOutline();
+    try {
+      await navigator.clipboard.writeText(outlineAsText(outline));
+      setNoteToast(`Outline copied. ${leftOutNote(outline.leftOut)}`.trim());
+    } catch {
+      setNoteToast('Your browser did not allow copying. Try the PDF.');
+    }
+  };
+  const downloadStudyPdf = async () => {
+    const outline = studyOutline();
+    try {
+      const { buildStudyPdf } = await import('./studyPdf.js');
+      downloadBlob(`gita-study-${new Date().toISOString().slice(0, 10)}.pdf`, await buildStudyPdf(outline, renderableTypes));
+      setNoteToast(`PDF downloaded. ${leftOutNote(outline.leftOut)}`.trim());
+    } catch {
+      setNoteToast('Could not make the PDF. Check your connection and try again.');
     }
   };
 
@@ -506,7 +583,7 @@ function App() {
     if (verseNetworkRef.current?.getNetworkState) {
       return verseNetworkRef.current.getNetworkState();
     }
-    return { nodes: [], edges: [] };
+    return { nodes: [], edges: [], study: null };
   };
 
   // Verses directly connected to the selected one on the canvas — lets the
@@ -550,11 +627,14 @@ function App() {
     setTour(null);
   }, []);
 
+  const showStudy = study !== null && studyPanelOpen;
   const showSidebarBackdrop = isMobile && sidebarOpen;
   const showDetailBackdrop = isMobile && !!selectedVerseId;
 
   return (
-    <div className={`app ${isMobile ? 'is-mobile' : ''}`}>
+    <div
+      className={`app ${isMobile ? 'is-mobile' : ''} ${showStudy ? 'study-open' : ''} ${showStudy && !selectedVerseId ? 'study-on-top' : ''}`}
+    >
       <div className="app-body" inert={skyOpen}>
         <div className={`sidebar-wrapper ${isMobile ? 'sidebar-drawer' : ''} ${!sidebarOpen ? 'collapsed' : ''}`}>
           <div className="sidebar-brand">
@@ -654,12 +734,28 @@ function App() {
               <Telescope size={15} />
               Sky
             </button>
+            {study && (
+              <button
+                type="button"
+                className="tb-button tb-desktop-only"
+                aria-pressed={studyPanelOpen}
+                onClick={() => { setSelectedVerseId(null); setStudyPanelOpen((v) => !v); }}
+                title={studyPanelOpen ? 'Hide the study panel' : 'Show the study panel'}
+              >
+                <NotebookPen size={15} />
+                Study
+              </button>
+            )}
             <div className="tb-desktop-only" data-tour="networks">
               <SaveLoadControls
                 ref={saveLoadRef}
                 getNetworkState={getNetworkState}
                 selectedVerseId={selectedVerseId}
                 onLoadNetwork={handleLoadNetwork}
+                currentId={openNetwork.openId}
+                onCurrentIdChange={openNetwork.track}
+                onNewStudy={openNewStudy}
+                onSaveStudy={openNetwork.flush}
                 onExport={() => setExportOpen(true)}
                 canExport={networkVerses.size > 0}
                 onExportUsage={() => downloadJson(`gita-usage-${new Date().toISOString().slice(0, 10)}.json`, collectUsage())}
@@ -709,6 +805,9 @@ function App() {
                     onClick={() => { showView('sky'); setMobileMenuOpen(false); }}
                   >
                     <Telescope size={16} /> Night sky
+                  </button>
+                  <button className="mobile-menu-item" onClick={openNewStudy}>
+                    <NotebookPen size={16} /> New study…
                   </button>
                   <button
                     className="mobile-menu-item"
@@ -761,7 +860,7 @@ function App() {
           </div>
           </div>
 
-          {autosaveStatus !== 'idle' && networkVerses.size > 0 && !removedLinksToast && !clearedToast && (
+          {autosaveStatus !== 'idle' && networkVerses.size > 0 && !study && !removedLinksToast && !clearedToast && (
             <div
               className={`autosave-pill ${autosaveStatus === 'saving' ? 'is-saving' : ''}`}
               role="status"
@@ -780,6 +879,14 @@ function App() {
           {removedLinksToast && !clearedToast && (
             <UndoToast message={removedLinksToast} onUndo={undoRemovedLinks} onDismiss={dismissRemovedLinks} />
           )}
+          {removedVerse && (
+            <UndoToast
+              key={removedVerse}
+              message={`${removedVerse} removed from the study`}
+              onUndo={() => verseNetworkRef.current?.undo?.()}
+              onDismiss={dismissRemovedVerse}
+            />
+          )}
           {clearedToast && (
             <UndoToast
               message={`Canvas cleared — ${clearedToast.verses} ${clearedToast.verses === 1 ? 'verse' : 'verses'}, ${clearedToast.links} ${clearedToast.links === 1 ? 'link' : 'links'}`}
@@ -788,7 +895,7 @@ function App() {
             />
           )}
 
-          {pendingRestore && networkVerses.size === 0 && (
+          {pendingRestore && networkVerses.size === 0 && !study && (
             <RestoreSessionCard
               autosave={pendingRestore}
               onRestore={handleRestoreSession}
@@ -798,6 +905,8 @@ function App() {
 
           {networkVerses.size >= 2 && !insightsHidden && (
             <NetworkInsights
+              key={study ? 'study' : 'canvas'}
+              inStudy={study !== null}
               networkVerses={networkVerses}
               networkEdges={networkEdges}
               connectionTypes={renderableTypes}
@@ -832,7 +941,13 @@ function App() {
                 connectionTypes={renderableTypes}
                 onAddCustomType={handleAddCustomType}
                 onAutosaveStatus={handleAutosaveStatus}
-                showEmptyState={!pendingRestore}
+                onStudyChange={setStudy}
+                onContentChange={openNetwork.changed}
+                onHistoryMove={dismissRemovedVerse}
+                networkId={openNetwork.openId}
+                dropZone={studyDropZone}
+                onNewStudy={openNewStudy}
+                showEmptyState={!pendingRestore || study !== null}
                 hideHints={tour !== null}
                 onEdgesRemoved={handleEdgesRemoved}
                 sidebarOpen={sidebarOpen}
@@ -846,6 +961,35 @@ function App() {
             </ReactFlowProvider>
           </div>
         </div>
+
+        {study && !studyPanelOpen && isMobile && !selectedVerseId && (
+          <button type="button" className="study-button study-pill" onClick={() => setStudyPanelOpen(true)}>
+            <NotebookPen size={18} aria-hidden="true" />
+            Study
+          </button>
+        )}
+
+        {showStudy && (
+          <StudyPanel
+            study={study}
+            verses={[...networkVerses]}
+            edges={networkEdges}
+            connectionTypes={renderableTypes}
+            notes={notes}
+            status={studyStatus}
+            isMobile={isMobile}
+            covered={selectedVerseId !== null && selectedVerseId !== ''}
+            onEdit={(edit, field) => verseNetworkRef.current?.editStudy(edit, field)}
+            onLinkReason={(id, text) => verseNetworkRef.current?.setLinkReason(id, text)}
+            onShowVerse={(id) => verseNetworkRef.current?.pointOut(id)}
+            onRemoveVerse={removeFromStudy}
+            onCopy={() => void copyOutline()}
+            onPdf={downloadStudyPdf}
+            onClose={() => setStudyPanelOpen(false)}
+            onDropVerse={(id, spot) => verseNetworkRef.current?.dropVerse(id, spot)}
+            dropZone={studyDropZone}
+          />
+        )}
 
         {selectedVerseId && (
           <VerseDetail
@@ -889,10 +1033,19 @@ function App() {
           onExport={handleExport}
         />
       )}
+      {newStudy && (
+        <NewStudyDialog
+          verseCount={networkVerses.size}
+          keepAs={newStudy.keepAs}
+          onCancel={closeNewStudy}
+          onStart={startStudy}
+        />
+      )}
       {clearDialogOpen && (
         <ClearCanvasDialog
           verseCount={networkVerses.size}
           linkCount={networkEdges.length}
+          isStudy={study !== null}
           onCancel={() => setClearDialogOpen(false)}
           onConfirm={confirmClearCanvas}
           onSaveFirst={saveBeforeClear}

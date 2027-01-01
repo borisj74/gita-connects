@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 
 export const CONTACT_EMAIL = 'hello@gitaconnects.com';
-export const LEGAL_UPDATED = '29 December 2026';
+export const LEGAL_UPDATED = '31 December 2026';
 
 export type LegalSlug = 'privacy' | 'terms' | 'cookies';
 
@@ -41,7 +41,7 @@ const privacy: LegalDocument = {
 
       <h2 id="using-the-app-without-an-account">Using the app without an account</h2>
       <p>
-        Your canvas, saved networks, notes, link types and settings are kept in your own
+        Your canvas, saved networks, studies, notes, link types and settings are kept in your own
         browser's storage. They never leave your device and we cannot see them. Clearing your
         browser's data for this site deletes them. The <a href="/cookies">Cookie Policy</a> lists
         exactly what is stored.
@@ -67,7 +67,12 @@ const privacy: LegalDocument = {
             <td>Providing the service you asked for (contract)</td>
           </tr>
           <tr>
-            <td>Your synced work: saved networks, notes, custom link types and preferences</td>
+            <td>
+              Your synced work: saved networks, notes, custom link types and preferences. A saved
+              network can be a study, and then its question, topics, conclusion and your reasons
+              are saved in your account too. Only you can see them, and they are never sent to
+              Check with AI.
+            </td>
             <td>To keep your work across devices</td>
             <td>Contract</td>
           </tr>
@@ -315,7 +320,7 @@ const cookies: LegalDocument = {
             <td>Until you sign out</td>
           </tr>
           <tr>
-            <td>Your work: saved networks, notes and custom link types</td>
+            <td>Your work: saved networks, studies, notes and custom link types</td>
             <td>Keeps what you create on this device</td>
             <td>Until you delete it</td>
           </tr>

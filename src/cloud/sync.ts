@@ -16,7 +16,7 @@ import { useSyncExternalStore } from 'react';
 import { supabase } from './supabase.js';
 import { mergeNewest, changesSince } from './merge.js';
 import {
-  networkToRow, rowToNetwork, noteToRow, rowsToNotes,
+  networkToRow, rowToNetwork, keepStudies, noteToRow, rowsToNotes,
   notesToEntries, entriesToNotes,
   typeToRow, rowToType, prefsToRow, rowToPrefs,
   type NetworkRow, type NoteRow, type NoteEntry,
@@ -38,9 +38,13 @@ interface State {
   message: string | null;
   /** When the last successful sync finished. */
   at: number | null;
+  /** A change is waiting to be sent. */
+  pending: boolean;
+  /** False while the database has no place for studies yet: they stay on this device. */
+  studies: boolean;
 }
 
-let state: State = { status: 'off', message: null, at: null };
+let state: State = { status: 'off', message: null, at: null, pending: false, studies: true };
 const listeners = new Set<() => void>();
 
 function setState(next: Partial<State>) {
@@ -98,18 +102,59 @@ const entriesToStoredTypes = (entries: readonly TypeEntry[]): StoredType[] =>
     updatedAt: t.updatedAt,
   }));
 
+interface DbError { code?: string; message: string }
+
+/**
+ * Whether the database can hold studies. The site may go live before the
+ * migration that adds the column has run (supabase/migrations/0006). Until
+ * then everything else syncs, and studies wait on this device.
+ */
+async function canHoldStudies(): Promise<boolean> {
+  const { error } = await supabase!.from('networks').select('study').limit(1);
+  if (!error) return true;
+  if (isMissingColumn(error)) return false;
+  throw error;
+}
+
+const isMissingColumn = (e: DbError) => e.code === '42703' || e.code === 'PGRST204';
+
+/**
+ * Networks without a study go up without naming the column, in a request of
+ * their own: rows sent together must all have the same columns, and an empty
+ * one would erase a study this device has not heard of.
+ */
+async function sendNetworks(list: readonly SavedNetwork[], id: string): Promise<void> {
+  const send = async (networks: readonly SavedNetwork[], withStudy: boolean) => {
+    if (!networks.length) return;
+    const rows = networks.map((n) => {
+      const { study, ...row } = networkToRow(n, id);
+      return withStudy ? { ...row, study } : row;
+    });
+    const { error } = await supabase!.from('networks').upsert(rows);
+    if (!error) return;
+    if (!withStudy || !isMissingColumn(error)) throw error;
+    setState({ studies: false });
+    await send(networks, false);
+  };
+  await send(list.filter((n) => !n.study), false);
+  await send(list.filter((n) => n.study), state.studies);
+}
+
 /** Pull, merge, write both sides, and remember the result as the baseline. */
 async function fullSync(): Promise<void> {
   if (!supabase || !userId) return;
   const id = userId;
   setState({ status: 'syncing', message: null });
 
-  const [networkRes, noteRes, typeRes, prefRes] = await Promise.all([
+  const [networkRes, noteRes, typeRes, prefRes, studies] = await Promise.all([
     supabase.from('networks').select('*'),
     supabase.from('notes').select('*'),
     supabase.from('link_types').select('*'),
     supabase.from('preferences').select('*').maybeSingle(),
+    canHoldStudies(),
   ]);
+  if (userId !== id) return;
+  setState({ studies });
   if (networkRes.error) throw networkRes.error;
   if (noteRes.error) throw noteRes.error;
   if (typeRes.error) throw typeRes.error;
@@ -120,11 +165,12 @@ async function fullSync(): Promise<void> {
 
   // A SavedNetwork's timestamp is its updated-at, which is what merging needs.
   const localNetworks = getNetworks().map((n) => ({ ...n, updatedAt: n.timestamp }));
-  const mergedNetworks = mergeNewest(
+  const newest = mergeNewest(
     localNetworks,
     remoteNetworks.map((n) => ({ ...n, updatedAt: n.timestamp })),
     (n) => n.id,
   ).map(({ updatedAt: _drop, ...n }) => n as SavedNetwork);
+  const mergedNetworks = keepStudies(newest, remoteNetworks, getNetworks());
 
   const mergedNotes = mergeNewest(notesToEntries(getNotes()), remoteNotes, (n) => n.verseId);
 
@@ -143,12 +189,7 @@ async function fullSync(): Promise<void> {
 
   // Push the merge back so the other device converges too. Upserting the whole
   // set is fine at this size and makes a re-sync idempotent.
-  if (mergedNetworks.length > 0) {
-    const { error } = await supabase
-      .from('networks')
-      .upsert(mergedNetworks.map((n) => networkToRow(n, id)));
-    if (error) throw error;
-  }
+  await sendNetworks(mergedNetworks, id);
   if (mergedNotes.length > 0) {
     const { error } = await supabase
       .from('notes')
@@ -165,6 +206,7 @@ async function fullSync(): Promise<void> {
     if (error) throw error;
   }
 
+  if (userId !== id) return;
   syncedNetworks = mergedNetworks;
   syncedNotes = mergedNotes;
   syncedTypes = mergedTypes;
@@ -175,6 +217,7 @@ async function fullSync(): Promise<void> {
 /** Send only what changed since the baseline. */
 async function pushChanges(): Promise<void> {
   if (!supabase || !userId) return;
+  const id = userId;
   const localNetworks = getNetworks();
   const localNotes = notesToEntries(getNotes());
 
@@ -195,12 +238,7 @@ async function pushChanges(): Promise<void> {
 
   setState({ status: 'syncing', message: null });
 
-  if (netChanges.upserts.length) {
-    const { error } = await supabase
-      .from('networks')
-      .upsert(netChanges.upserts.map((n) => networkToRow(n, userId!)));
-    if (error) throw error;
-  }
+  await sendNetworks(netChanges.upserts, id);
   if (netChanges.deletes.length) {
     const { error } = await supabase.from('networks').delete().in('id', netChanges.deletes);
     if (error) throw error;
@@ -208,7 +246,7 @@ async function pushChanges(): Promise<void> {
   if (noteChanges.upserts.length) {
     const { error } = await supabase
       .from('notes')
-      .upsert(noteChanges.upserts.map((n) => noteToRow(n.verseId, { text: n.text, updatedAt: n.updatedAt }, userId!)));
+      .upsert(noteChanges.upserts.map((n) => noteToRow(n.verseId, { text: n.text, updatedAt: n.updatedAt }, id)));
     if (error) throw error;
   }
   if (noteChanges.deletes.length) {
@@ -218,7 +256,7 @@ async function pushChanges(): Promise<void> {
   if (typeChanges.upserts.length) {
     const { error } = await supabase
       .from('link_types')
-      .upsert(typeChanges.upserts.map((t) => typeToRow(t, userId!)));
+      .upsert(typeChanges.upserts.map((t) => typeToRow(t, id)));
     if (error) throw error;
   }
   if (typeChanges.deletes.length) {
@@ -226,10 +264,11 @@ async function pushChanges(): Promise<void> {
     if (error) throw error;
   }
   if (prefsChanged) {
-    const { error } = await supabase.from('preferences').upsert(prefsToRow(localPrefs, userId));
+    const { error } = await supabase.from('preferences').upsert(prefsToRow(localPrefs, id));
     if (error) throw error;
   }
 
+  if (userId !== id) return;
   syncedNetworks = localNetworks;
   syncedNotes = localNotes;
   syncedTypes = localTypes;
@@ -247,11 +286,38 @@ function fail(error: unknown) {
 /** Coalesce bursts of edits — typing a note fires on every keystroke's save. */
 function schedulePush() {
   if (pushTimer) clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => {
-    pushTimer = null;
-    pushChanges().catch(fail);
-  }, 1200);
+  setState({ pending: true });
+  pushTimer = setTimeout(pushNow, 1200);
 }
+
+let pushing = false;
+/** One at a time: a study saves often, and a slow older push must not land after a newer one. */
+function pushNow() {
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = null;
+  if (pushing) {
+    schedulePush();
+    return;
+  }
+  pushing = true;
+  pushChanges()
+    .catch(fail)
+    .finally(() => {
+      pushing = false;
+      if (!pushTimer) setState({ pending: false });
+    });
+}
+
+/** The tab is going away: send what is waiting instead of holding it back. */
+const onHidden = () => {
+  if (document.visibilityState === 'hidden' && pushTimer) pushNow();
+};
+
+/** Back online: send what could not go, or start again if the first sync never finished. */
+const onOnline = () => {
+  if (unsubscribers.length) schedulePush();
+  else if (userId) void startSync(userId);
+};
 
 /**
  * Begin mirroring this device's work to the given account. Safe to call again
@@ -261,13 +327,17 @@ export async function startSync(id: string): Promise<void> {
   stopSync();
   if (!supabase) return;
   userId = id;
+  window.addEventListener('online', onOnline);
+  document.addEventListener('visibilitychange', onHidden);
 
   try {
     await fullSync();
   } catch (error) {
-    fail(error);
+    if (userId === id) fail(error);
     return;
   }
+  // Signed out, or into another account, while the first sync was running.
+  if (userId !== id) return;
 
   // React to local edits from anywhere in the app.
   unsubscribers = [
@@ -275,10 +345,14 @@ export async function startSync(id: string): Promise<void> {
     subscribeNotes(schedulePush),
     subscribeSettings(schedulePush),
   ];
+  // Anything saved while the first sync was still sending.
+  schedulePush();
 }
 
 /** Stop mirroring. The local copy is left exactly as it is. */
 export function stopSync(): void {
+  window.removeEventListener('online', onOnline);
+  document.removeEventListener('visibilitychange', onHidden);
   unsubscribers.forEach((u) => u());
   unsubscribers = [];
   if (pushTimer) {
@@ -290,5 +364,5 @@ export function stopSync(): void {
   syncedNotes = [];
   syncedTypes = [];
   syncedPrefsAt = 0;
-  setState({ status: 'off', message: null, at: null });
+  setState({ status: 'off', message: null, at: null, pending: false, studies: true });
 }

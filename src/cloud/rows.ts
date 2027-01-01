@@ -7,6 +7,7 @@
  * think about it, and it can be tested without a network.
  */
 import type { SavedNetwork } from '../components/SavedNetworksDialog.js';
+import { parseStudy } from '../study.js';
 import type { Note, Notes } from '../notes.js';
 import type { Preferences } from '../settingsStore.js';
 
@@ -18,6 +19,8 @@ export interface NetworkRow {
   edges: unknown;
   selected_verse_id: string | null;
   updated_at: string;
+  /** Absent when the network has no study, or the database has no column for it yet. */
+  study?: unknown;
 }
 
 export interface NoteRow {
@@ -38,16 +41,38 @@ export const networkToRow = (n: SavedNetwork, userId: string): NetworkRow => ({
   edges: n.edges,
   selected_verse_id: n.selectedVerseId ?? null,
   updated_at: iso(n.timestamp),
+  // Never sent as empty: a copy without the study must not erase it.
+  ...(n.study && { study: n.study }),
 });
 
-export const rowToNetwork = (r: NetworkRow): SavedNetwork => ({
-  id: r.id,
-  name: r.name,
-  timestamp: ms(r.updated_at),
-  nodes: (r.nodes ?? []) as SavedNetwork['nodes'],
-  edges: (r.edges ?? []) as SavedNetwork['edges'],
-  selectedVerseId: r.selected_verse_id,
-});
+export const rowToNetwork = (r: NetworkRow): SavedNetwork => {
+  const study = parseStudy(r.study);
+  return {
+    id: r.id,
+    name: r.name,
+    timestamp: ms(r.updated_at),
+    nodes: (r.nodes ?? []) as SavedNetwork['nodes'],
+    edges: (r.edges ?? []) as SavedNetwork['edges'],
+    selectedVerseId: r.selected_verse_id,
+    ...(study && { study }),
+  };
+};
+
+/**
+ * After a merge, give back a study that the winning copy does not know about.
+ * A device on an older version saves networks without one; that is not a wish
+ * to delete it.
+ */
+export function keepStudies(
+  merged: readonly SavedNetwork[],
+  ...copies: (readonly SavedNetwork[])[]
+): SavedNetwork[] {
+  const known = new Map(copies.flat().flatMap((n) => (n.study ? [[n.id, n.study] as const] : [])));
+  return merged.map((n) => {
+    const study = n.study ?? known.get(n.id);
+    return study && !n.study ? { ...n, study } : n;
+  });
+}
 
 export const noteToRow = (verseId: string, note: Note, userId: string): NoteRow => ({
   user_id: userId,

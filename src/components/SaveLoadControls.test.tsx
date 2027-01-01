@@ -236,3 +236,45 @@ describe('SaveLoadControls — deleting', () => {
     expect(onLoadNetwork).not.toHaveBeenCalled();
   });
 });
+
+describe('SaveLoadControls — studies', () => {
+  const study = {
+    question: 'What happens after death?',
+    outline: [{ id: 'a', title: 'First', verses: ['2.47'], mark: 'AI draft' }],
+    reasons: { '2.47': { text: 'Start here.' } },
+    conclusion: { text: 'We go on.', mark: 'AI draft' },
+    later: 1,
+  };
+  const network = { id: 's', name: 'After death', timestamp: 5, nodes, edges, selectedVerseId: null, study };
+
+  it('keeps the study when a file is imported', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Networks' }));
+    await user.click(screen.getByRole('menuitem', { name: 'All networks…' }));
+    const file = new File([JSON.stringify([network])], 'n.json', { type: 'application/json' });
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file);
+    await vi.waitFor(() => expect(stored()).toHaveLength(1));
+    expect(stored()[0]).toMatchObject({ name: 'After death', study });
+    expect(stored()[0].id).not.toBe('s');
+  });
+
+  it('keeps it in a duplicate and through a rename', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([network]));
+    _reloadNetworksForTests();
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Networks' }));
+    await user.click(screen.getByRole('menuitem', { name: 'All networks…' }));
+    await user.click(screen.getByRole('button', { name: 'Duplicate After death' }));
+    await user.click(screen.getByRole('button', { name: 'Rename After death' }));
+    await user.keyboard('Renamed{Enter}');
+    expect(stored().map((n: { name: string }) => n.name).sort()).toEqual(['After death (copy)', 'Renamed']);
+    for (const n of stored()) expect(n.study).toEqual(study);
+  });
+
+  it('opens its dialogs outside the toolbar, which a phone hides', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Networks' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save as new…' }));
+    expect(screen.getByRole('dialog').closest('.modal-overlay')!.parentElement).toBe(document.body);
+  });
+});

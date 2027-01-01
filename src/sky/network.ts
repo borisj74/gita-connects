@@ -2,7 +2,9 @@ import type { Edge, Node } from 'reactflow';
 import type { SavedNetwork } from '../components/SavedNetworksDialog.js';
 import { buildEdge } from '../buildEdge.js';
 import { getTypeDef, normalizeTypeId, type ConnectionTypeDef } from '../connectionTypes.js';
-import { connections, getVerse } from '../data/index.js';
+import { getVerse } from '../data/index.js';
+import { isAppLink } from '../reasons.js';
+import { parseStudy } from '../study.js';
 import { gather } from './physics.js';
 import { type NamedSky, type Offset, type SkyLine } from './work.js';
 
@@ -31,10 +33,6 @@ const markOf = (node: Node): SkyMark | null => {
 
 export const isSkyNetwork = (n: SavedNetwork) => Array.isArray(n.nodes) && n.nodes.some((node) => markOf(node) !== null);
 
-const appLinks = new Set(connections.map((c) => `${c.from}-${c.to}-${c.type}`));
-/** A link the canvas added from the app's own data. The sky shows those already. */
-const isAppLink = (e: Edge) => appLinks.has(e.id);
-
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Split a saved network into what the sky draws and what it only keeps safe. */
@@ -47,14 +45,17 @@ export function fromNetwork(n: SavedNetwork): {
   const otherEdges: Edge[] = [];
   for (const e of n.edges ?? []) {
     const known = getVerse(e.source) && getVerse(e.target) && e.source !== e.target;
+    // The sky already shows the app's own links; they are only kept safe here.
     if (!known || isAppLink(e)) {
       otherEdges.push(e);
       continue;
     }
-    const data = (e.data ?? {}) as { typeId?: string; description?: string; strength?: number; color?: string };
+    const { typeId, description, strength, color, ...extra } = (e.data ?? {}) as {
+      typeId?: string; description?: string; strength?: number; color?: string; [key: string]: unknown;
+    };
     const label = text(e.label);
-    const type = normalizeTypeId(data.typeId ?? label);
-    const said = text(data.description);
+    const type = normalizeTypeId(typeId ?? label);
+    const said = text(description);
     const note = said === NO_NOTE || said === `${label} connection` ? '' : said;
     lines.push({
       id: e.id,
@@ -62,10 +63,11 @@ export function fromNetwork(n: SavedNetwork): {
       to: e.target,
       type,
       note,
-      strength: typeof data.strength === 'number' ? data.strength : 5,
+      strength: typeof strength === 'number' ? strength : 5,
       home: n.id,
       ...(label && { label }),
-      ...(data.color && { color: data.color }),
+      ...(color && { color }),
+      ...(Object.keys(extra).length > 0 && { extra }),
     });
   }
   const gathered: Record<string, Offset> = {};
@@ -73,8 +75,12 @@ export function fromNetwork(n: SavedNetwork): {
     const mark = markOf(node);
     if (typeof mark?.x === 'number' && typeof mark.y === 'number') gathered[node.id] = [mark.x, mark.y];
   }
+  const study = parseStudy(n.study);
   return {
-    name: { id: n.id, name: n.name, selectedVerseId: n.selectedVerseId ?? null, nodes: n.nodes, otherEdges },
+    name: {
+      id: n.id, name: n.name, selectedVerseId: n.selectedVerseId ?? null, nodes: n.nodes, otherEdges,
+      ...(study && { study }),
+    },
     lines,
     gathered,
   };
@@ -165,10 +171,11 @@ export function toNetwork(
   });
 
   const own = lines.map((l): Edge => {
-    const edge = buildEdge(
+    const built = buildEdge(
       { from: l.from, to: l.to, type: l.type, description: l.note || NO_NOTE, strength: l.strength },
       types,
     );
+    const edge = l.extra ? { ...built, data: { ...l.extra, ...(built.data as object) } } : built;
     if (getTypeDef(types, l.type)) return { ...edge, id: l.id };
     // A kind of line that was deleted, or was made on another device: keep how it looked.
     const color = l.color ?? '#999999';
@@ -187,6 +194,7 @@ export function toNetwork(
     nodes,
     edges: [...name.otherEdges, ...own],
     selectedVerseId: name.selectedVerseId,
+    ...(name.study && { study: name.study }),
   };
 }
 

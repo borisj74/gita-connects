@@ -20,7 +20,7 @@ export default function RestoreSessionCard({ autosave, onRestore, onStartFresh }
   const ids = autosave.nodes.map((n) => n.id);
   const shown = ids.slice(0, 3).join(', ');
   const rest = ids.length - 3;
-  const summary = rest > 0 ? `${shown} and ${plural(rest, 'more').replace(' mores', ' more')}` : shown;
+  const summary = ids.length === 0 ? null : rest > 0 ? `${shown} and ${plural(rest, 'more').replace(' mores', ' more')}` : shown;
 
   return (
     <div className="restore-card" role="region" aria-labelledby="restore-title">
@@ -29,17 +29,18 @@ export default function RestoreSessionCard({ autosave, onRestore, onStartFresh }
 
       <div className="restore-summary">
         <div className="restore-summary-text">
-          <div className="restore-summary-counts">
+          {autosave.study && <div className="restore-summary-counts">{autosave.study.question}</div>}
+          <div className={autosave.study ? 'restore-summary-meta' : 'restore-summary-counts'}>
             {plural(autosave.nodes.length, 'verse')} · {plural(autosave.edges.length, 'link')}
           </div>
           <div className="restore-summary-meta">
-            {autosavedAgo(autosave.savedAt)} · {summary}
+            {autosavedAgo(autosave.savedAt)}{summary && ` · ${summary}`}
           </div>
         </div>
       </div>
 
       <div className="restore-actions">
-        <span className="restore-note">Autosave kept for 7 days</span>
+        <span className="restore-note">{autosave.study ? 'Also in your networks' : 'Autosave kept for 7 days'}</span>
         <button ref={restoreRef} type="button" className="restore-primary" onClick={onRestore}>
           Restore session
         </button>

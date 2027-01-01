@@ -105,6 +105,7 @@ export function useBottomSheet({
 
   return {
     snap,
+    setSnap,
     sheetClassName,
     sheetStyle: { height: `${currentHeightVh}dvh` } as CSSProperties,
     grabberProps: {

@@ -30,6 +30,8 @@ interface NetworkInsightsProps {
   onClose: () => void;
   /** Open expanded regardless of the remembered state (it was just brought back). */
   forceOpen?: boolean;
+  /** A study is open: start folded to leave it room, and send nothing to the AI check. */
+  inStudy?: boolean;
 }
 
 // What each section shows, as a string: when it changes, that section
@@ -65,8 +67,10 @@ export default function NetworkInsights({
   onRetype,
   onClose,
   forceOpen = false,
+  inStudy = false,
 }: NetworkInsightsProps) {
   const [open, setOpen] = useState(() => {
+    if (inStudy) return false;
     if (forceOpen) return true;
     try {
       const saved = localStorage.getItem(OPEN_KEY);
@@ -78,7 +82,7 @@ export default function NetworkInsights({
   const toggle = () => {
     setOpen((v) => {
       try {
-        localStorage.setItem(OPEN_KEY, v ? '0' : '1');
+        if (!inStudy) localStorage.setItem(OPEN_KEY, v ? '0' : '1');
       } catch {
         // Preference just doesn't stick — not worth surfacing.
       }
@@ -299,15 +303,17 @@ export default function NetworkInsights({
             </section>
           )}
 
-          <AiCheckSection
-            networkVerses={networkVerses}
-            networkEdges={networkEdges}
-            connectionTypes={connectionTypes}
-            cloudEnabled={cloudEnabled}
-            accessToken={accessToken}
-            onSignIn={onSignIn}
-            onRetype={onRetype}
-          />
+          {!inStudy && (
+            <AiCheckSection
+              networkVerses={networkVerses}
+              networkEdges={networkEdges}
+              connectionTypes={connectionTypes}
+              cloudEnabled={cloudEnabled}
+              accessToken={accessToken}
+              onSignIn={onSignIn}
+              onRetype={onRetype}
+            />
+          )}
         </div>
       )}
     </aside>

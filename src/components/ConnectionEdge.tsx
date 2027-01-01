@@ -1,12 +1,46 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type EdgeProps } from 'reactflow';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, useStore, type EdgeProps } from 'reactflow';
 import { Trash2 } from 'lucide-react';
+import { LINK_REASON_MAX, ourWordsOn, reasonOf } from '../reasons.js';
+import LiveField from './LiveField.js';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import './ConnectionEdge.css';
 
 const PARALLEL_OFFSET_PX = 56;
 // How long a new connection takes to draw from source to target.
 const DRAW_MS = 450;
+
+/** Room for the box on screen, with a little air on each side. */
+const POPOVER_WIDTH = 290;
+const EDGE_GAP = 12;
+
+/**
+ * The box on a line. The canvas shrinks everything on it when zoomed out, and
+ * on a phone that is most of the time, so the box undoes that: it is always at
+ * least its real size, and stays inside the canvas.
+ */
+function EdgePopover({ x, y, borderColor, children }: { x: number; y: number; borderColor: string; children: ReactNode }) {
+  const [tx, ty, zoom] = useStore((s) => s.transform);
+  const width = useStore((s) => s.width);
+  const height = useStore((s) => s.height);
+  const scale = Math.max(1, 1 / zoom);
+  const half = (POPOVER_WIDTH * scale * zoom) / 2;
+  const at = x * zoom + tx;
+  const kept = Math.max(half + EDGE_GAP, Math.min(width - half - EDGE_GAP, at));
+  const below = y * zoom + ty < height / 2;
+  return (
+    <div
+      className={`edge-popover nodrag nopan ${below ? 'is-below' : ''}`}
+      style={{
+        borderColor,
+        width: POPOVER_WIDTH,
+        transform: `translateX(calc(-50% + ${(kept - at) / zoom}px)) scale(${scale})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 export default function ConnectionEdge({
   id,
@@ -43,7 +77,9 @@ export default function ConnectionEdge({
 
   const borderColor = (data?.color as string | undefined) ?? 'rgb(177, 93, 67)';
   const dimmed = Boolean(data?.dimmed);
-  const description = (data?.description as string | undefined) ?? '';
+  // Our own text on a built-in link, and the reader's reason. Never one as the other.
+  const ours = ourWordsOn({ id, label: label as string, data });
+  const reason = reasonOf({ id, label: label as string, data });
   const strength = (data?.strength as number | undefined) ?? null;
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   // Set while this line should draw itself in: a connection just made, or
@@ -181,7 +217,7 @@ export default function ConnectionEdge({
           </button>
 
           {open && (
-            <div className="edge-popover" style={{ borderColor }}>
+            <EdgePopover x={labelX} y={labelY} borderColor={borderColor}>
               <div className="edge-popover-header">
                 <span className="edge-popover-dot" style={{ background: borderColor }} />
                 <span className="edge-popover-type" style={{ color: borderColor }}>{label}</span>
@@ -189,8 +225,24 @@ export default function ConnectionEdge({
                   <span className="edge-popover-strength">Strength {strength}/10</span>
                 )}
               </div>
-              {description && (
-                <p className="edge-popover-description">{description}</p>
+              {ours && (
+                <p className="edge-popover-description">
+                  <small>In our own words</small>
+                  {ours}
+                </p>
+              )}
+              {typeof data?.onReason === 'function' && (
+                <>
+                  <label className="edge-popover-label" htmlFor={`reason-${id}`}>My reason</label>
+                  <LiveField
+                    id={`reason-${id}`}
+                    label="My reason"
+                    placeholder="Why are these connected?"
+                    value={reason}
+                    maxLength={LINK_REASON_MAX}
+                    onChange={(text) => (data.onReason as (id: string, text: string) => void)(id, text)}
+                  />
+                </>
               )}
               {typeof data?.onDelete === 'function' && (
                 <button
@@ -205,7 +257,7 @@ export default function ConnectionEdge({
                   Remove connection
                 </button>
               )}
-            </div>
+            </EdgePopover>
           )}
         </div>
       </EdgeLabelRenderer>

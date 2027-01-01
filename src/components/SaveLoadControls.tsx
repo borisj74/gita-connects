@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
-import { Save, FolderOpen, X, Trash2, Check, AlertTriangle, ChevronDown, FilePlus, Download, FileJson } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Save, FolderOpen, X, Trash2, Check, AlertTriangle, ChevronDown, FilePlus, Download, FileJson, NotebookPen } from 'lucide-react';
 import type { Node, Edge } from 'reactflow';
 import SavedNetworksDialog, { type SavedNetwork } from './SavedNetworksDialog.js';
+import { parseStudy, type Study } from '../study.js';
 import { useNetworks, setNetworks, newNetworkId } from '../networksStore.js';
 import ScrimHint from './ScrimHint.js';
 import DeleteNetworkDialog from './DeleteNetworkDialog.js';
@@ -23,10 +25,23 @@ function relativeTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+interface Canvas {
+  nodes: Node[];
+  edges: Edge[];
+  study?: Study | null;
+}
+
 interface SaveLoadControlsProps {
-  getNetworkState: () => { nodes: Node[]; edges: Edge[] };
+  getNetworkState: () => Canvas;
   selectedVerseId: string | null;
-  onLoadNetwork: (nodes: Node[], edges: Edge[], selectedVerseId: string | null) => void;
+  onLoadNetwork: (nodes: Node[], edges: Edge[], selectedVerseId: string | null, network: SavedNetwork) => void;
+  /** Which saved network is on the canvas. Left out, this component keeps track itself. */
+  currentId?: string | null;
+  onCurrentIdChange?: (id: string | null) => void;
+  /** Start a study. */
+  onNewStudy?: () => void;
+  /** Write the open study now. It saves by itself; this is for a reader who presses Save anyway. */
+  onSaveStudy?: () => void;
   /** Export the canvas as a picture or a document. */
   onExport?: () => void;
   /** False when there is nothing on the canvas to export. */
@@ -49,6 +64,10 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
   getNetworkState,
   selectedVerseId,
   onLoadNetwork,
+  currentId: openId,
+  onCurrentIdChange,
+  onNewStudy,
+  onSaveStudy,
   onExport,
   canExport = true,
   onExportUsage,
@@ -59,13 +78,18 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
-  const [currentNetworkState, setCurrentNetworkState] = useState<{ nodes: Node[]; edges: Edge[] }>({ nodes: [], edges: [] });
+  const [currentNetworkState, setCurrentNetworkState] = useState<Canvas>({ nodes: [], edges: [] });
   // Owned by networksStore so cloud sync can write the same list.
   const savedNetworks = useNetworks();
 
   // Identity of the network currently on the canvas (set on save/load) so
   // "Save changes" can overwrite in place instead of always creating a copy.
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [ownId, setOwnId] = useState<string | null>(null);
+  const currentId = openId === undefined ? ownId : openId;
+  const setCurrentId = (id: string | null) => {
+    setOwnId(id);
+    onCurrentIdChange?.(id);
+  };
   const [menuOpen, setMenuOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -108,6 +132,11 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
       return;
     }
     const state = getNetworkState();
+    if (state.study) {
+      onSaveStudy?.();
+      setJustSaved(true);
+      return;
+    }
     if (state.nodes.length === 0) {
       handleOpenSaveModal();
       return;
@@ -152,20 +181,24 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
   const handleImport = (incoming: SavedNetwork[]) => {
     // Imported networks get fresh ids so they never collide with existing ones.
     const base = Date.now();
-    const stamped = incoming.map((n) => ({
-      id: newNetworkId(),
-      name: n.name,
-      timestamp: typeof n.timestamp === 'number' ? n.timestamp : base,
-      nodes: n.nodes,
-      edges: n.edges,
-      selectedVerseId: n.selectedVerseId ?? null,
-    }));
+    const stamped = incoming.map((n): SavedNetwork => {
+      const study = parseStudy(n.study);
+      return {
+        id: newNetworkId(),
+        name: n.name,
+        timestamp: typeof n.timestamp === 'number' ? n.timestamp : base,
+        nodes: n.nodes,
+        edges: n.edges,
+        selectedVerseId: n.selectedVerseId ?? null,
+        ...(study && { study }),
+      };
+    });
     const updated = [...savedNetworks, ...stamped];
     setNetworks(updated);
   };
 
   const handleLoad = (network: SavedNetwork) => {
-    onLoadNetwork(network.nodes, network.edges, network.selectedVerseId);
+    onLoadNetwork(network.nodes, network.edges, network.selectedVerseId, network);
     setCurrentId(network.id);
     setShowLoadModal(false);
     setMenuOpen(false);
@@ -181,6 +214,8 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
     },
   }));
 
+  const nothingToSave = currentNetworkState.nodes.length === 0 && !currentNetworkState.study;
+
   const handleSave = () => {
     setSaveError(null);
     setSaveSuccess(null);
@@ -190,7 +225,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
       return;
     }
 
-    if (currentNetworkState.nodes.length === 0) {
+    if (nothingToSave) {
       setSaveError('Cannot save an empty network');
       return;
     }
@@ -202,6 +237,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
       nodes: currentNetworkState.nodes,
       edges: currentNetworkState.edges,
       selectedVerseId,
+      ...(currentNetworkState.study && { study: currentNetworkState.study }),
     };
 
     const updated = [...savedNetworks, newNetwork];
@@ -269,15 +305,29 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
 
         {menuOpen && (
           <div className="tb-menu tb-networks-menu" role="menu">
-            <button
-              type="button"
-              role="menuitem"
-              className="tb-menu-item"
-              onClick={() => { setMenuOpen(false); handleSaveChanges(); }}
-            >
-              <Save size={16} />
-              <span className="tb-menu-item-label">Save changes</span>
-            </button>
+            {onNewStudy && (
+              <button
+                type="button"
+                role="menuitem"
+                className="tb-menu-item"
+                onClick={() => { setMenuOpen(false); triggerRef.current?.focus(); onNewStudy(); }}
+              >
+                <NotebookPen size={16} />
+                <span className="tb-menu-item-label">New study…</span>
+              </button>
+            )}
+            {/* A study saves by itself */}
+            {!savedNetworks.find((n) => n.id === currentId)?.study && (
+              <button
+                type="button"
+                role="menuitem"
+                className="tb-menu-item"
+                onClick={() => { setMenuOpen(false); handleSaveChanges(); }}
+              >
+                <Save size={16} />
+                <span className="tb-menu-item-label">Save changes</span>
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -304,7 +354,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
                   >
                     <span className="tb-recent-name">{network.name}</span>
                     <span className="tb-recent-meta">
-                      {network.nodes.length} verses · {network.edges.length} links · {relativeTime(network.timestamp)}
+                      {network.study && 'Study · '}{network.nodes.length} verses · {network.edges.length} links · {relativeTime(network.timestamp)}
                     </span>
                   </button>
                   <button
@@ -359,6 +409,9 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
         )}
       </div>
 
+      {/* On the page itself, not inside the toolbar: a phone hides the toolbar's
+          buttons, and these dialogs with them. */}
+      {createPortal(<>
       {/* Save as new */}
       {showSaveModal && (
         <div className="modal-overlay saved-dialog-overlay" onClick={handleCloseSaveModal}>
@@ -374,7 +427,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
               <div>
                 <h2 id="save-dialog-title" className="saved-dialog-title">Save network</h2>
                 <p className="saved-dialog-subtitle">
-                  {currentNetworkState.nodes.length === 0
+                  {nothingToSave
                     ? 'Nothing on the canvas yet'
                     : `${currentNetworkState.nodes.length} ${currentNetworkState.nodes.length === 1 ? 'verse' : 'verses'} · ${currentNetworkState.edges.length} ${currentNetworkState.edges.length === 1 ? 'link' : 'links'} on the canvas`}
                 </p>
@@ -390,7 +443,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
             </div>
 
             <div className="save-dialog-body">
-              {currentNetworkState.nodes.length === 0 ? (
+              {nothingToSave ? (
                 <div className="saved-empty">
                   <p>No verses in network</p>
                   <p className="saved-empty-hint">Drag some verses into the network before saving.</p>
@@ -438,7 +491,7 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
                   type="button"
                   className="saved-btn-primary"
                   onClick={handleSave}
-                  disabled={!networkName.trim() || !!saveSuccess || currentNetworkState.nodes.length === 0}
+                  disabled={!networkName.trim() || !!saveSuccess || nothingToSave}
                 >
                   Save network
                 </button>
@@ -473,11 +526,13 @@ const SaveLoadControls = forwardRef<SaveLoadControlsRef, SaveLoadControlsProps>(
             name={deleteConfirm.name}
             verseCount={target?.nodes.length ?? 0}
             linkCount={target?.edges.length ?? 0}
+            isStudy={!!target?.study}
             onCancel={handleDeleteCancel}
             onConfirm={handleDeleteConfirm}
           />
         );
       })()}
+      </>, document.body)}
     </>
   );
 });

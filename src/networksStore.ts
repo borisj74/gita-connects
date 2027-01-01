@@ -43,6 +43,16 @@ export function setNetworks(next: SavedNetwork[]): boolean {
   return ok;
 }
 
+// Another tab saved. Take its list, or the next save here would undo it: a
+// study saves by itself, so that could happen at any moment.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== NETWORKS_KEY) return;
+    networks = load();
+    listeners.forEach((l) => l());
+  });
+}
+
 export function subscribeNetworks(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
