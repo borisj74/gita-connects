@@ -154,7 +154,13 @@ const LAYOUT: [string, number, number][] = [
   ['section[aria-labelledby="study-loose"]', 540, 640],
 ];
 function layOut() {
-  const of = (el: Element) => LAYOUT.find(([what]) => el.matches(what)) ?? ['', 100, 100];
+  // Matching selectors is slow and every move measures the whole panel, so an element's place is looked up once.
+  const places = new WeakMap<Element, readonly [string, number, number]>();
+  const of = (el: Element) => {
+    const place = places.get(el) ?? LAYOUT.find(([what]) => el.matches(what)) ?? (['', 100, 100] as const);
+    places.set(el, place);
+    return place;
+  };
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const [, top, bottom] = of(this);
     return new DOMRect(1000, top, 420, bottom - top);
@@ -167,11 +173,12 @@ function layOut() {
   });
 }
 const row = (key: string) => document.querySelector<HTMLElement>(`[data-slide="${key}"]`)!;
-/** How far each row has made way, for those that have. */
-const slid = () =>
+const slides = () => [...document.querySelectorAll<HTMLElement>('[data-slide]')];
+/** How far each row has made way, for those that have. Read from the attribute: parsing styles is slow here. */
+const slid = (rows = slides()) =>
   Object.fromEntries(
-    [...document.querySelectorAll<HTMLElement>('[data-slide]')]
-      .map((el) => [el.dataset.slide!, parseFloat(el.style.transform.replace('translateY(', '')) || 0] as const)
+    rows
+      .map((el) => [el.dataset.slide!, Number(/translateY\((-?[\d.]+)px\)/.exec(el.getAttribute('style') ?? '')?.[1] ?? 0)] as const)
       .filter(([, by]) => by !== 0),
   );
 /** The open space, as it is on the screen. */
@@ -266,15 +273,18 @@ describe('rows that slide', () => {
   it('keeps one spot for one height, however far the rows have slid', () => {
     const { zone } = setup();
     layOut();
+    // Found once: looking for them again after each of 1,768 moves took most of the time.
+    const rows = slides();
     const down = Array.from({ length: 221 }, (_, i) => 200 + i * 2);
     for (const y of [...down, ...[...down].reverse()]) {
       act(() => void zone.current!.over(1200, y, '4.9'));
-      const first = [space(), slid()];
+      const first = [space(), slid(rows)];
       for (let again = 0; again < 3; again++) {
         act(() => void zone.current!.over(1200, y, '4.9'));
-        expect([y, space(), slid()]).toEqual([y, ...first]);
+        expect([y, space(), slid(rows)]).toEqual([y, ...first]);
       }
     }
+    expect(slides().map((el) => rows.indexOf(el))).toEqual(rows.map((_, i) => i));
     act(() => void zone.current!.drop());
   });
 
