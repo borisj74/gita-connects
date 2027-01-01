@@ -16,6 +16,32 @@
     max-width: calc(100% - var(--covered) - 40px);
   }
 
+  /* The Link types menu ends where the study begins... */
+  .app.study-open .canvas-toolbar .connection-filters {
+    position: static;
+  }
+
+  .app.study-open .canvas-toolbar .filters-dropdown {
+    left: auto;
+    right: calc(var(--covered) - 8px);
+  }
+
+  /* ...or opens over it, alone, where there is no room for that */
+  .app.study-open .under-464 .canvas-toolbar:has(.filters-dropdown) {
+    z-index: calc(var(--z-fixed) + 1);
+    visibility: hidden;
+  }
+
+  .app.study-open .under-464 .canvas-toolbar .connection-filters {
+    position: relative;
+    visibility: visible;
+  }
+
+  .app.study-open .under-464 .canvas-toolbar .filters-dropdown {
+    left: 0;
+    right: auto;
+  }
+
   /* Undo messages and "Note saved": centered on the canvas that can be seen */
   .main-content .undo-toast,
   .main-content .note-toast {

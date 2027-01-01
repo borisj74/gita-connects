@@ -653,6 +653,8 @@ function App() {
   const enterTourStep = useCallback((stepId: string, focusId: string | null) => {
     if (!isMobile && stepId === 'chapters') showChapters();
     if (!isMobile && stepId === 'search') setSidebarOpen(true);
+    // The study covers the buttons that this stop points at.
+    if (!isMobile && stepId === 'keep') setStudyPanelOpen(false);
     if (stepId === 'read') {
       const verse = focusId ?? [...networkVersesRef.current][0] ?? null;
       setSelectedVerseId(verse);
@@ -713,7 +715,7 @@ function App() {
 
   return (
     <div
-      className={`app ${isMobile ? 'is-mobile' : ''} ${showStudy ? 'study-open' : ''} ${showStudy && !selectedVerseId ? 'study-on-top' : ''}`}
+      className={`app ${isMobile ? 'is-mobile' : ''} ${showStudy ? 'study-open' : ''}`}
     >
       <div className="app-body" inert={skyOpen}>
         <div
