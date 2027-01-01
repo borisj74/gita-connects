@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.js';
+import { fetchVerseText } from './hooks/useVerseText.js';
 import { setNetworks } from './networksStore.js';
 
 beforeEach(() => {
@@ -68,6 +69,36 @@ describe('the side pane on a wide screen', () => {
     fireEvent.keyDown(window, { key: 'b' });
     expect(isOpen()).toBe(true);
     expect(four()).toHaveClass('expanded');
+  });
+
+  it('scrolls the heading and the chapters as one, and search stays', () => {
+    render(<App />);
+    const scroller = pane().querySelector('.pane-scroll')!;
+    expect(scroller).toContainElement(screen.getByText('Chapters & Verses'));
+    expect(scroller).toContainElement(document.querySelector<HTMLElement>('.chapters-list'));
+    expect(scroller).not.toContainElement(field());
+    expect(scroller).not.toContainElement(screen.getByText('Privacy'));
+  });
+
+  it('credits the book in the footer, and on the canvas while the pane is closed', async () => {
+    const attribution = 'Content used with permission.';
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ translation: 'Placeholder.', attribution })));
+    setNetworks([{
+      id: 'n', name: 'Mine', timestamp: 1, edges: [], selectedVerseId: null,
+      nodes: [{ id: '2.13', type: 'verse', position: { x: 0, y: 0 }, data: {} }],
+    }]);
+    render(<App />);
+    fireEvent.click(button('Networks'));
+    fireEvent.click(document.querySelector('.tb-recent-open')!);
+    // No card is drawn without a layout, so ask for the text it would ask for.
+    await waitFor(() => expect(document.querySelector('.canvas-zoom')).not.toBeNull());
+    await act(() => fetchVerseText('2.13'));
+    expect(await screen.findByText(attribution)).toBe(pane().querySelector('.sidebar-legal .book-note'));
+    expect(document.querySelector('.book-note.on-canvas')).toBeNull();
+    fireEvent.click(button('Close side pane'));
+    expect(document.querySelector('.book-note.on-canvas')).toHaveTextContent(attribution);
+    fireEvent.click(button('Open side pane'));
+    expect(document.querySelector('.book-note.on-canvas')).toBeNull();
   });
 
   it('shows the chapters when a concept is picked during a search', async () => {

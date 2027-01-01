@@ -78,6 +78,29 @@
   flex-direction: column;
 }
 
+/* The heading scrolls away with the chapters; only logo and search stay */
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brown-400) var(--beige-200);
+}
+
+.pane-scroll .chapter-sidebar,
+.pane-scroll .chapters-list {
+  display: block;
+  overflow: visible;
+}
+
+/* Its clear button stays in reach */
+.pane-scroll .concept-filter-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
 /* Hidden, but still laid out: that is what keeps its scroll position */
 .pane-chapters.is-covered {
   visibility: hidden;

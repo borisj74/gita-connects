@@ -11,6 +11,7 @@ import ChapterSidebar from './components/ChapterSidebar.js';
 import BrandLogo from './components/BrandLogo.js';
 import VerseNetwork, { type VerseNetworkRef } from './components/VerseNetwork.js';
 import CanvasCredit from './components/CanvasCredit.js';
+import PaneFooter from './components/PaneFooter.js';
 import VerseDetail from './components/VerseDetail.js';
 import PaneSearch from './components/PaneSearch.js';
 import SearchField, { type SearchFieldRef } from './components/SearchField.js';
@@ -744,10 +745,14 @@ function App() {
               onAddVerse={handlePlaceFromSearch}
               networkVerses={networkVerses}
             >
-              {chaptersPane}
+              {/* Another concept is another list, so it starts at the top. */}
+              <div className="pane-scroll" key={conceptFilter ?? 'all'}>{chaptersPane}</div>
             </PaneSearch>
           )}
+          <PaneFooter verseIds={networkVerses} />
         </div>
+
+        {!sidebarOpen && !skyOpen && <CanvasCredit verseIds={networkVerses} onCanvas />}
 
         {!sidebarOpen && isMobile && (
           <button
@@ -1109,8 +1114,6 @@ function App() {
           />
         )}
       </div>
-
-      {!skyOpen && <CanvasCredit verseIds={networkVerses} />}
 
       {(showSidebarBackdrop || showDetailBackdrop) && (
         <button
