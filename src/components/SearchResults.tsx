@@ -5,7 +5,6 @@ import type { Verse } from '../types.js';
 interface SearchResultsProps {
   /** The list's id, which the search field points at. */
   id: string;
-  className?: string;
   results: readonly Verse[];
   query: string;
   activeIndex: number;
@@ -32,9 +31,9 @@ function highlight(text: string, query: string) {
   );
 }
 
-/** The verses a search found: in the side pane, and under the field on a phone. */
+/** The verses a search found, listed under the field. */
 export default function SearchResults({
-  id, className = '', results, query, activeIndex, onActive, networkVerses, onAdd, onRead,
+  id, results, query, activeIndex, onActive, networkVerses, onAdd, onRead,
 }: SearchResultsProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -43,7 +42,7 @@ export default function SearchResults({
   }, [activeIndex, query]);
 
   return (
-    <div className={className} id={id} ref={listRef} role="listbox" aria-label="Search results">
+    <div id={id} ref={listRef} role="listbox" aria-label="Search results">
       {results.length > 0 ? (
         results.map((verse, index) => (
           <div

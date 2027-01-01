@@ -67,6 +67,16 @@ describe('guided tour', () => {
   });
 });
 
+describe('the search stop', () => {
+  it('points at the field over the canvas, or at the icon it becomes', () => {
+    const targets = TOUR_STEPS.find((s) => s.id === 'search')!.targets({ focusId: null, isMobile: false });
+    document.body.innerHTML = '<div class="canvas-toolbar"><div class="sf-field"></div></div>';
+    expect(document.querySelectorAll(targets.join())).toHaveLength(1);
+    document.body.innerHTML = '<div class="canvas-toolbar"><button class="sf-toggle"></button></div>';
+    expect(document.querySelectorAll(targets.join())).toHaveLength(1);
+  });
+});
+
 describe('who is welcomed', () => {
   beforeEach(() => localStorage.clear());
 

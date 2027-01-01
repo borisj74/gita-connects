@@ -1,6 +1,6 @@
 import './PaneFooter.css';
 
-/** Stays at the bottom of the side pane, whatever scrolls or is searched above it. */
+/** Stays at the bottom of the side pane, whatever scrolls above it. */
 export default function PaneFooter() {
   return (
     <footer className="sidebar-legal">
