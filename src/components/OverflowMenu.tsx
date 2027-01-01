@@ -7,8 +7,8 @@ interface OverflowMenuProps {
   onOpenSky: () => void;
   /** Whether the study panel is shown. Absent when the network is not a study. */
   studyShown?: boolean;
-  /** Show or hide the study, or start one. */
-  onStudy: () => void;
+  /** Show or hide the study panel. */
+  onToggleStudy: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onClearCanvas: () => void;
@@ -32,7 +32,7 @@ interface OverflowMenuProps {
 export default function OverflowMenu({
   onOpenSky,
   studyShown,
-  onStudy,
+  onToggleStudy,
   theme,
   onToggleTheme,
   onClearCanvas,
@@ -99,18 +99,13 @@ export default function OverflowMenu({
             <Telescope size={16} />
             <span className="tb-menu-item-label">Night sky</span>
           </button>
-          {studyShown === undefined ? (
-            <button type="button" role="menuitem" className="tb-menu-item" onClick={run(onStudy)}>
-              <NotebookPen size={16} />
-              <span className="tb-menu-item-label">New study…</span>
-            </button>
-          ) : (
+          {studyShown !== undefined && (
             <button
               type="button"
               role="menuitemcheckbox"
               aria-checked={studyShown}
               className="tb-menu-item"
-              onClick={run(onStudy)}
+              onClick={run(onToggleStudy)}
             >
               <NotebookPen size={16} />
               <span className="tb-menu-item-label">Study</span>

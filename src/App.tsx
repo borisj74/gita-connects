@@ -822,8 +822,7 @@ function App() {
               <OverflowMenu
                 onOpenSky={() => showView('sky')}
                 studyShown={study ? studyPanelOpen : undefined}
-                onStudy={() => {
-                  if (!study) return openNewStudy();
+                onToggleStudy={() => {
                   setSelectedVerseId(null);
                   if (studyPanelOpen) setStudyPanelOpen(false);
                   else showStudyPanel();

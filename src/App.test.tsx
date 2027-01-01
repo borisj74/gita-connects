@@ -154,11 +154,35 @@ describe('opening a study', () => {
     expect(isOpen()).toBe(true);
   });
 
-  it('starts a study from the ⋯ menu when there is none', () => {
+  it('has nothing about studies in the ⋯ menu while the canvas is not one', () => {
     render(<App />);
     fireEvent.click(button('More actions'));
+    expect(document.querySelector('.tb-overflow-menu')).toHaveTextContent('Night sky');
+    expect(document.querySelector('.tb-overflow-menu')).not.toHaveTextContent(/study/i);
+  });
+
+  it('shows and hides the panel from the ⋯ menu while the canvas is a study', async () => {
+    await openStudy(1440);
+    await waitFor(() => expect(document.querySelector('.study-panel')).not.toBeNull());
+    toggleStudy();
+    expect(document.querySelector('.study-panel')).toBeNull();
+    fireEvent.click(button('More actions'));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Study' })).toHaveAttribute('aria-checked', 'false');
+    expect(document.querySelector('.tb-overflow-menu')).not.toHaveTextContent('New study');
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Study' }));
+    expect(document.querySelector('.study-panel')).not.toBeNull();
+  });
+
+  it('starts one from Networks and from the empty canvas', () => {
+    const startsOne = () => expect(screen.getByRole('dialog')).toHaveTextContent('What do you want to find out?');
+    const { unmount } = render(<App />);
+    fireEvent.click(button('Networks'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New study…' }));
-    expect(screen.getByRole('dialog')).toHaveTextContent('What do you want to find out?');
+    startsOne();
+    unmount();
+    render(<App />);
+    fireEvent.click(screen.getByText('New study'));
+    startsOne();
   });
 
   it('leaves the side pane open for a network without a study', async () => {
@@ -177,5 +201,8 @@ describe('on a phone', () => {
     expect(document.querySelector('.canvas-toolbar .sf-toggle')).not.toBeNull();
     expect(document.querySelector('.pane-tools')).toBeNull();
     expect(button('Collapse sidebar')).toBeInTheDocument();
+    fireEvent.click(button('Actions menu'));
+    fireEvent.click(screen.getByText('New study…'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('What do you want to find out?');
   });
 });
