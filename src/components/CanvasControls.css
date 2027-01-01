@@ -42,6 +42,18 @@
     right: auto;
   }
 
+  /* From the end of the row in the smallest windows, as in Toolbar.css */
+  @container canvas-toolbar (max-width: 491px) {
+    .app.study-open .under-464 .canvas-toolbar .connection-filters {
+      position: static;
+    }
+
+    .app.study-open .under-464 .canvas-toolbar .filters-dropdown {
+      left: auto;
+      right: 0;
+    }
+  }
+
   /* Undo messages and "Note saved": centered on the canvas that can be seen */
   .main-content .undo-toast,
   .main-content .note-toast {

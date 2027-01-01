@@ -791,7 +791,7 @@ function App() {
 
         <div className={`main-content ${canvasRoom}`}>
           {/* Canvas tools on the right; on a phone, search on the left */}
-          <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''} ${study ? 'has-study' : ''}`}>
+          <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''}`}>
           {isMobile && (
             <div className="tb-search-slot">
               <SearchField
@@ -827,22 +827,6 @@ function App() {
               <LayoutGrid size={15} />
               <span className="tb-label">Auto Arrange</span>
             </button>
-            {study && (
-              <button
-                type="button"
-                className="tb-button tb-desktop-only"
-                aria-pressed={studyPanelOpen}
-                onClick={() => {
-                  setSelectedVerseId(null);
-                  if (studyPanelOpen) setStudyPanelOpen(false);
-                  else showStudyPanel();
-                }}
-                title={studyPanelOpen ? 'Hide the study panel' : 'Show the study panel'}
-              >
-                <NotebookPen size={15} />
-                <span className="tb-label">Study</span>
-              </button>
-            )}
             <div className="tb-desktop-only" data-tour="networks">
               <SaveLoadControls
                 ref={saveLoadRef}
@@ -861,6 +845,13 @@ function App() {
             <div className="tb-desktop-only" data-tour="more">
               <OverflowMenu
                 onOpenSky={() => showView('sky')}
+                studyShown={study ? studyPanelOpen : undefined}
+                onStudy={() => {
+                  if (!study) return openNewStudy();
+                  setSelectedVerseId(null);
+                  if (studyPanelOpen) setStudyPanelOpen(false);
+                  else showStudyPanel();
+                }}
                 theme={theme}
                 onToggleTheme={toggleTheme}
                 onClearCanvas={handleClearAll}

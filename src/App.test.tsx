@@ -106,7 +106,10 @@ describe('opening a study', () => {
     fireEvent.click(button('Networks'));
     fireEvent.click(document.querySelector('.tb-recent-open')!);
   };
-  const studyButton = () => [...document.querySelectorAll('.canvas-toolbar .tb-button')].find((b) => b.textContent === 'Study')!;
+  const toggleStudy = () => {
+    fireEvent.click(button('More actions'));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Study' }));
+  };
 
   it('closes the side pane where too little canvas would be left, and leaves it open once reopened', async () => {
     await openStudy(984);
@@ -118,9 +121,9 @@ describe('opening a study', () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(isOpen()).toBe(true);
     // Hiding the study leaves the pane alone; showing it is opening it again.
-    fireEvent.click(studyButton());
+    toggleStudy();
     expect(isOpen()).toBe(true);
-    fireEvent.click(studyButton());
+    toggleStudy();
     expect(isOpen()).toBe(false);
   });
 
@@ -128,6 +131,13 @@ describe('opening a study', () => {
     await openStudy(1440);
     await waitFor(() => expect(document.querySelector('.study-panel')).not.toBeNull());
     expect(isOpen()).toBe(true);
+  });
+
+  it('starts a study from the ⋯ menu when there is none', () => {
+    render(<App />);
+    fireEvent.click(button('More actions'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New study…' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('What do you want to find out?');
   });
 
   it('leaves the side pane open for a network without a study', async () => {

@@ -115,15 +115,15 @@
 }
 
 /* Where the row is too narrow for every button, by the width of the canvas
-   and not of the window, Auto Arrange and Study keep only their icons.
-   Their names stay for screen readers. */
+   and not of the window, Auto Arrange keeps only its icon.
+   Its name stays for screen readers. */
 @media (min-width: 769px) {
   .canvas-toolbar {
     container: canvas-toolbar / inline-size;
   }
 }
 
-/* All the names need 524px, or 626px with Study among them */
+/* With its name the row needs 524px */
 @container canvas-toolbar (max-width: 538px) {
   .tb-button:has(> .tb-label) {
     width: 44px;
@@ -132,22 +132,6 @@
   }
 
   .tb-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-@container canvas-toolbar (max-width: 640px) {
-  .has-study .tb-button:has(> .tb-label) {
-    width: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .has-study .tb-label {
     position: absolute;
     width: 1px;
     height: 1px;
