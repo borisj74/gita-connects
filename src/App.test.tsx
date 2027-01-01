@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App.js';
+import { setNetworks } from './networksStore.js';
 
 beforeEach(() => {
   localStorage.setItem('gita-connects-tour', 'done');
@@ -75,6 +76,47 @@ describe('the side pane on a wide screen', () => {
     fireEvent.click(document.querySelector('.chapters-list .concept-tag')!);
     expect(screen.queryByText('Search results')).toBeNull();
     expect(screen.getByText(/share this concept/)).toBeInTheDocument();
+  });
+});
+
+describe('opening a study', () => {
+  const study = { question: 'What happens after death?', outline: [], reasons: {}, conclusion: { text: '' } };
+  const openStudy = async (windowWidth: number, over = {}) => {
+    vi.stubGlobal('innerWidth', windowWidth);
+    setNetworks([{ id: 'n', name: 'Mine', timestamp: 1, nodes: [], edges: [], selectedVerseId: null, study, ...over }]);
+    render(<App />);
+    expect(isOpen()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Networks/ }));
+    fireEvent.click(document.querySelector('.tb-recent-open')!);
+  };
+  const studyButton = () => [...document.querySelectorAll('.canvas-toolbar .tb-button')].find((b) => b.textContent === 'Study')!;
+
+  it('closes the side pane where too little canvas would be left, and leaves it open once reopened', async () => {
+    await openStudy(984);
+    await waitFor(() => expect(document.querySelector('.study-panel')).not.toBeNull());
+    expect(isOpen()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Open side pane' }));
+    expect(isOpen()).toBe(true);
+    fireEvent.change(document.querySelector('.study-question')!, { target: { value: 'Why?' } });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(isOpen()).toBe(true);
+    // Hiding the study leaves the pane alone; showing it is opening it again.
+    fireEvent.click(studyButton());
+    expect(isOpen()).toBe(true);
+    fireEvent.click(studyButton());
+    expect(isOpen()).toBe(false);
+  });
+
+  it('leaves the side pane open where there is room', async () => {
+    await openStudy(1440);
+    await waitFor(() => expect(document.querySelector('.study-panel')).not.toBeNull());
+    expect(isOpen()).toBe(true);
+  });
+
+  it('leaves the side pane open for a network without a study', async () => {
+    await openStudy(984, { study: undefined });
+    await new Promise((done) => setTimeout(done, 100));
+    expect(isOpen()).toBe(true);
   });
 });
 

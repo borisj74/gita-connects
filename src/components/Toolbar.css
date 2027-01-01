@@ -100,7 +100,8 @@
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  z-index: var(--z-sticky);
+  /* Its menus and search results open over "What your network says" */
+  z-index: calc(var(--z-sticky) + 1);
   pointer-events: none;
 }
 
@@ -119,8 +120,6 @@
 @media (min-width: 769px) {
   .canvas-toolbar {
     container: canvas-toolbar / inline-size;
-    /* Its menus open over "What your network says" */
-    z-index: calc(var(--z-sticky) + 1);
   }
 }
 

@@ -1,0 +1,158 @@
+/* Where the controls over the canvas go as it gets narrower, on a wide screen.
+   The "under-…" classes give the width of the canvas that can be seen, between
+   the side pane and the study panel (see canvasRoom.ts). With room for it all:
+
+     undo redo          saved message          ? zoom
+
+   Then the message moves into the gap, then above the zoom buttons, then undo
+   and redo go above them too. */
+@media (min-width: 769px) {
+  /* The part of .main-content that the study panel covers */
+  .app.study-open .main-content {
+    --covered: var(--detail-width);
+  }
+
+  .app.study-open .insights {
+    max-width: calc(100% - var(--covered) - 40px);
+  }
+
+  /* Undo messages and "Note saved": centered on the canvas that can be seen */
+  .main-content .undo-toast,
+  .main-content .note-toast {
+    left: calc((100% - var(--covered, 0px)) / 2);
+  }
+
+  .main-content .undo-toast {
+    width: min(448px, calc(100% - var(--covered, 0px) - 40px));
+  }
+
+  .main-content .note-toast {
+    width: max-content;
+    max-width: calc(100% - var(--covered, 0px) - 40px);
+    white-space: normal;
+  }
+
+  .under-1150 .undo-toast,
+  .under-1150 .note-toast {
+    bottom: 88px;
+  }
+
+  /* In the middle of the gap: undo and redo end at 116px, and the help and
+     zoom buttons take the last 336px */
+  .under-870 .autosave-pill {
+    left: calc(50% - 110px);
+  }
+
+  .under-640 .autosave-pill {
+    left: auto;
+    right: 20px;
+    bottom: 88px;
+    translate: none;
+    animation: none;
+  }
+
+  /* Ends above the message */
+  .under-640 .insights {
+    max-height: calc(100% - 202px);
+  }
+
+  /* The tip about connecting goes above the buttons, which stay where they are */
+  .main-content .connect-hint {
+    left: 20px;
+    bottom: 88px;
+    width: min(376px, calc(100% - 40px));
+  }
+
+  .main-content .connect-hint-active .react-flow__panel.canvas-history {
+    bottom: 20px;
+  }
+
+  .under-640:has(.connect-hint) .autosave-pill {
+    bottom: 212px;
+  }
+
+  .main-content:has(.connect-hint) .insights {
+    max-height: calc(100% - 290px);
+  }
+
+  .under-640:has(.connect-hint) .insights {
+    max-height: calc(100% - 326px);
+  }
+
+  .under-464 .react-flow__panel.canvas-history,
+  .under-464 .connect-hint-active .react-flow__panel.canvas-history {
+    bottom: 86px;
+  }
+
+  .under-464 .undo-toast,
+  .under-464 .note-toast,
+  .under-464 .connect-hint {
+    bottom: 138px;
+  }
+
+  .under-464:has(.connect-hint) .autosave-pill {
+    bottom: 88px;
+  }
+
+  .under-464:has(.connect-hint) .insights {
+    max-height: calc(100% - 360px);
+  }
+
+  /* Zoom out, zoom in and fit all: the rest of the group only repeats or informs */
+  .under-360 .react-flow__panel.canvas-zoom {
+    right: 12px;
+  }
+
+  .under-360 .react-flow__panel.canvas-history {
+    left: 12px;
+  }
+
+  .under-360 .tb-zoom > :first-child,
+  .under-360 .tb-zoom-sep,
+  .under-360 .tb-zoom-level {
+    display: none;
+  }
+
+  .app.study-open .under-360 .insights {
+    left: 12px;
+    max-width: calc(100% - var(--covered, 0px) - 24px);
+  }
+
+  .under-360 .undo-toast-icon {
+    display: none;
+  }
+
+  .under-360 .undo-toast-row {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  /* Only when the reader opens the side pane beside a study in a small window */
+  .under-240 .undo-toast {
+    /* Undo has to stay in reach: over the study panel, if need be */
+    left: 50%;
+    width: min(448px, calc(100% - 40px));
+  }
+
+  .under-240 .insights,
+  .under-240 .connect-hint {
+    display: none;
+  }
+
+  .under-240 .react-flow__panel.canvas-zoom,
+  .under-240 .tb-zoom,
+  .under-240 .react-flow__panel.canvas-history,
+  .under-240 .connect-hint-active .react-flow__panel.canvas-history {
+    flex-direction: column;
+  }
+
+  .under-240 .react-flow__panel.canvas-history,
+  .under-240 .connect-hint-active .react-flow__panel.canvas-history {
+    bottom: 20px;
+  }
+
+  .under-128 .react-flow__panel.canvas-zoom,
+  .under-128 .react-flow__panel.canvas-history {
+    display: none;
+  }
+}

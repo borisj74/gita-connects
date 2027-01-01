@@ -3,6 +3,8 @@ import { ReactFlowProvider } from 'reactflow';
 import type { Node, Edge } from 'reactflow';
 import { PanelLeftClose, PanelLeftOpen, PanelRightOpen, Search, Moon, Sun, Menu, Save, FolderOpen, LayoutGrid, Trash2, BookOpen, Check, Sparkles, Compass, Telescope, NotebookPen } from 'lucide-react';
 import { useMediaQuery, MOBILE_BREAKPOINT } from './hooks/useMediaQuery.js';
+import { useCanvasRoom } from './hooks/useCanvasRoom.js';
+import { tooNarrowForBoth } from './canvasRoom.js';
 import { useAppView } from './hooks/useAppView.js';
 import { useOpenNetwork } from './hooks/useOpenNetwork.js';
 import ChapterSidebar from './components/ChapterSidebar.js';
@@ -27,6 +29,7 @@ import GuidedTour from './components/GuidedTour.js';
 import { shouldWelcome, saveTourStatus, type TourStatus } from './tour/tourStore.js';
 import { readAutosave, clearAutosave, type Autosave } from './autosave.js';
 import './components/Toolbar.css';
+import './components/CanvasControls.css';
 import {
   PREDEFINED_CONNECTION_TYPES,
   loadCustomConnectionTypes,
@@ -161,6 +164,14 @@ function App() {
     setSidebarOpen(false);
     requestAnimationFrame(() => openPaneRef.current?.focus());
   };
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const canvasRoom = useCanvasRoom(canvasRef);
+  // Opening a study closes the side pane where the two would leave hardly any
+  // canvas. Only then: a reader who opens the pane again gets to keep it.
+  const showStudyPanel = useCallback(() => {
+    setStudyPanelOpen(true);
+    if (!isMobile && tooNarrowForBoth(window.innerWidth)) setSidebarOpen(false);
+  }, [isMobile]);
   const showChapters = useCallback(() => {
     setPaneQuery('');
     setSidebarOpen(true);
@@ -462,9 +473,9 @@ function App() {
   const handleRestoreSession = useCallback(() => {
     if (!pendingRestore) return;
     openNetwork.restore(pendingRestore);
-    setStudyPanelOpen(true);
+    if (pendingRestore.study) showStudyPanel();
     setPendingRestore(null);
-  }, [pendingRestore, openNetwork]);
+  }, [pendingRestore, openNetwork, showStudyPanel]);
 
   const handleStartFresh = useCallback(() => {
     clearAutosave();
@@ -551,7 +562,7 @@ function App() {
   const handleLoadNetwork = (_n: Node[], _e: Edge[], selectedId: string | null, network: SavedNetwork) => {
     openNetwork.load(network);
     setPendingRestore(null);
-    setStudyPanelOpen(true);
+    if (network.study) showStudyPanel();
     // A study opens on its outline, not under a verse.
     setSelectedVerseId(network.study ? null : selectedId);
   };
@@ -566,7 +577,7 @@ function App() {
     setNewStudy(null);
     setPendingRestore(null);
     setSelectedVerseId(null);
-    setStudyPanelOpen(true);
+    showStudyPanel();
     return true;
   };
 
@@ -773,7 +784,7 @@ function App() {
           </div>
         )}
 
-        <div className="main-content">
+        <div className={`main-content ${canvasRoom}`}>
           {/* Canvas tools on the right; on a phone, search on the left */}
           <div className={`canvas-toolbar ${!sidebarOpen ? 'sidebar-collapsed' : ''} ${study ? 'has-study' : ''}`}>
           {isMobile && (
@@ -825,7 +836,11 @@ function App() {
                 type="button"
                 className="tb-button tb-desktop-only"
                 aria-pressed={studyPanelOpen}
-                onClick={() => { setSelectedVerseId(null); setStudyPanelOpen((v) => !v); }}
+                onClick={() => {
+                  setSelectedVerseId(null);
+                  if (studyPanelOpen) setStudyPanelOpen(false);
+                  else showStudyPanel();
+                }}
                 title={studyPanelOpen ? 'Hide the study panel' : 'Show the study panel'}
               >
                 <NotebookPen size={15} />
@@ -1010,7 +1025,7 @@ function App() {
             />
           )}
 
-          <div className="network-container">
+          <div className="network-container" ref={canvasRef}>
             <ReactFlowProvider>
               <VerseNetwork
                 ref={verseNetworkRef}

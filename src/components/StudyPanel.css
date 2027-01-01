@@ -618,11 +618,3 @@
     display: none;
   }
 }
-
-/* Messages about the canvas stay clear of the panel's own buttons */
-@media (min-width: 769px) {
-  .app.study-open .undo-toast {
-    left: calc((100% - var(--detail-width)) / 2);
-    width: min(448px, calc(100% - var(--detail-width) - 40px));
-  }
-}
