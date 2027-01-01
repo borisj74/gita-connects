@@ -29,7 +29,6 @@
 }
 
 .sidebar-wrapper.sidebar-drawer {
-  /* In .app-body rather than the window, so it ends above the book credit. */
   position: absolute;
   top: 0;
   left: 0;
@@ -86,13 +85,6 @@
   box-shadow: var(--shadow);
   /* Below search palette (--z-modal: 50) so Chapters stays behind search */
   z-index: var(--z-sticky);
-}
-
-.chapters-fab-label {
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--brown-800);
 }
 
 [data-theme="dark"] .sidebar-toggle {
@@ -283,10 +275,6 @@
     width: 44px;
     padding: 0;
     justify-content: center;
-  }
-
-  .chapters-fab-label {
-    display: none;
   }
 
   .network-empty-state {

@@ -1,12 +1,7 @@
-/* Search as a toolbar field with a dropdown, not a modal */
+/* The search field and its results: a dropdown on a phone, a list in the side pane */
 .sf-root {
   position: relative;
   width: 100%;
-  /* The shortcut badge has to disappear when the *field* runs out of room,
-     which is not the same thing as the viewport being narrow: the tools on
-     the right take a fixed width, so at 1100px the field can already be too
-     small while a viewport query still thinks there is space. */
-  container-type: inline-size;
 }
 
 .sf-field {
@@ -245,13 +240,6 @@
 [data-theme="dark"] .sf-field,
 [data-theme="dark"] .sf-dropdown {
   background: var(--beige-50);
-}
-
-/* Narrow field: the shortcut hint is the first thing to go */
-@container (max-width: 280px) {
-  .sf-kbd {
-    display: none;
-  }
 }
 
 /* Phones: collapsed to an icon until tapped, then the field and its results

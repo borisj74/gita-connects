@@ -12,6 +12,7 @@ function setup() {
       networkVerses={new Set()}
     />,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Search verses' }));
   const input = screen.getByRole('combobox');
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: 'duty' } });

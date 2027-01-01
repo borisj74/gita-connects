@@ -34,12 +34,8 @@
 .study-panel {
   display: flex;
   flex-direction: column;
-  /* Below the toolbar, so Networks and the other tools stay in reach */
-  top: 68px;
   padding-right: 0;
   overflow: hidden;
-  border-top: 1px solid var(--beige-300);
-  border-top-left-radius: 12px;
   font-family: var(--font-ui);
 }
 
@@ -50,11 +46,6 @@
 /* The canvas makes room, so fitting and centering use what can be seen */
 .app.study-open .network-container {
   margin-right: var(--detail-width);
-}
-
-/* Menus of the toolbar open over the panel, but an open verse covers both */
-.app.study-on-top .canvas-toolbar {
-  z-index: calc(var(--z-fixed) + 1);
 }
 
 .study-top {
@@ -616,13 +607,5 @@
   /* At its lower height the sheet shows the study itself */
   .study-panel.is-peek .study-foot {
     display: none;
-  }
-}
-
-/* Messages about the canvas stay clear of the panel's own buttons */
-@media (min-width: 769px) {
-  .app.study-open .undo-toast {
-    left: calc((100% - var(--detail-width)) / 2);
-    width: min(448px, calc(100% - var(--detail-width) - 40px));
   }
 }

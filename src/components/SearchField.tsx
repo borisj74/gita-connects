@@ -1,10 +1,10 @@
 import {
   forwardRef, useImperativeHandle, useEffect, useMemo, useRef, useState,
 } from 'react';
-import { Search, SearchX, BookOpen, Check, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { verses } from '../data/index.js';
-import { useMediaQuery, MOBILE_BREAKPOINT } from '../hooks/useMediaQuery.js';
 import { matchesVerse } from '../verseSearch.js';
+import SearchResults from './SearchResults.js';
 import './SearchField.css';
 
 export interface SearchFieldRef {
@@ -20,41 +20,19 @@ interface SearchFieldProps {
   networkVerses: Set<string>;
 }
 
-/** Bold the matched run inside a result, so it is obvious why it matched. */
-function highlight(text: string, query: string) {
-  const q = query.trim();
-  if (!q) return text;
-  const idx = text.toLowerCase().indexOf(q.toLowerCase());
-  if (idx === -1) return text;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark className="sf-highlight">{text.slice(idx, idx + q.length)}</mark>
-      {text.slice(idx + q.length)}
-    </>
-  );
-}
-
 /**
- * Search, as a field in the toolbar rather than a modal.
+ * Search on a phone. On a wide screen it is in the side pane (PaneSearch).
  *
- * It used to be a button that opened a centred overlay, which meant the
- * canvas — the thing you are searching in order to act on — was covered by a
- * scrim the moment you started looking. Here the field stays where it is and
- * only a dropdown appears beneath it, so results and canvas are visible at
- * once and adding a verse never costs a round trip through a dialog.
- *
- * On a phone there is no room for a field that reads as a field: it competes
- * with Chapters and the actions menu and ends up too narrow to type in. So it
- * collapses to an icon there and takes the full width of the toolbar once
- * tapped, which is also where the results panel wants to be.
+ * There is no room here for a field that reads as a field: it competes with
+ * Chapters and the actions menu and ends up too narrow to type in. So it
+ * collapses to an icon and takes the full width of the toolbar once tapped,
+ * with the results in a dropdown under it.
  */
 const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
   ({ onVerseSelect, onAddVerse, networkVerses }, ref) => {
-    const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState(false);
-    const [wantsExpanded, setExpanded] = useState(false);
+    const [expanded, setExpanded] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const rootRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -69,10 +47,6 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
         });
       },
     }));
-
-    // Expanding is only meaningful on mobile, where the field starts as an
-    // icon. Deriving it means a widening screen collapses it for free.
-    const expanded = isMobile && wantsExpanded;
 
     useEffect(() => {
       if (!open && !expanded) return;
@@ -159,9 +133,8 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
     // Focused but empty: say what the field matches on rather than showing a
     // blank panel or nothing at all.
     const showHint = open && !hasQuery;
-    const collapsed = isMobile && !expanded;
 
-    if (collapsed) {
+    if (!expanded) {
       return (
         <div className="sf-root is-collapsed" ref={rootRef}>
           <button
@@ -181,14 +154,14 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
     }
 
     return (
-      <div className={`sf-root ${expanded ? 'is-expanded' : ''}`} ref={rootRef}>
+      <div className="sf-root is-expanded" ref={rootRef}>
         <div className={`sf-field ${showDropdown ? 'is-open' : ''}`}>
           <Search size={16} className="sf-icon" />
           <input
             ref={inputRef}
             type="text"
             className="sf-input"
-            placeholder={isMobile ? 'Search verses' : 'Search verses by number, concept, or theme'}
+            placeholder="Search verses"
             value={query}
             role="combobox"
             aria-expanded={showDropdown || showHint}
@@ -208,7 +181,7 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
             <button type="button" className="sf-clear" onClick={clear} aria-label="Clear search">
               <X size={14} />
             </button>
-          ) : expanded ? (
+          ) : (
             <button
               type="button"
               className="sf-clear"
@@ -217,8 +190,6 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
             >
               <X size={14} />
             </button>
-          ) : (
-            <kbd className="sf-kbd">⌘K</kbd>
           )}
         </div>
 
@@ -232,60 +203,17 @@ const SearchField = forwardRef<SearchFieldRef, SearchFieldProps>(
         )}
 
         {showDropdown && (
-          <div className="sf-dropdown" id="sf-results" role="listbox" aria-label="Search results">
-            {results.length > 0 ? (
-              results.map((verse, index) => {
-                const inNetwork = networkVerses.has(verse.id);
-                return (
-                  <div
-                    key={verse.id}
-                    id={`sf-opt-${verse.id}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    className={`sf-result ${index === activeIndex ? 'is-active' : ''}`}
-                    onMouseEnter={() => setActiveIndex(index)}
-                  >
-                    <button type="button" className="sf-result-main" onClick={() => select(verse.id)}>
-                      <span className="sf-result-head">
-                        <span className="sf-result-id">{highlight(verse.id, query)}</span>
-                        <span className="sf-result-chapter">Ch. {verse.chapter}</span>
-                        {inNetwork && (
-                          <span className="sf-result-on-canvas">
-                            <Check size={12} strokeWidth={2.6} aria-hidden="true" /> On canvas
-                          </span>
-                        )}
-                      </span>
-                      <span className="sf-result-theme">
-                        {highlight(verse.theme ?? verse.transliteration, query)}
-                      </span>
-                      <span className="sf-result-concepts">
-                        {verse.concepts.slice(0, 3).map((c) => (
-                          <span key={c} className="sf-result-concept">{highlight(c, query)}</span>
-                        ))}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sf-result-add"
-                      onClick={() => read(verse.id)}
-                      title="Read without adding"
-                      aria-label={`Read ${verse.id} without adding it`}
-                    >
-                      <BookOpen size={16} />
-                    </button>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="sf-empty">
-                <SearchX size={22} />
-                <span className="sf-empty-title">No verses found</span>
-                <span className="sf-empty-hint">
-                  Try a verse number like 2.47, a concept like karma, or a theme
-                </span>
-              </div>
-            )}
-          </div>
+          <SearchResults
+            id="sf-results"
+            className="sf-dropdown"
+            results={results}
+            query={query}
+            activeIndex={activeIndex}
+            onActive={setActiveIndex}
+            networkVerses={networkVerses}
+            onAdd={select}
+            onRead={read}
+          />
         )}
       </div>
     );

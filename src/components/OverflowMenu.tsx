@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { MoreHorizontal, Moon, Sun, CircleHelp, Trash2, UserRound, Sparkles, Check, Scale, Compass } from 'lucide-react';
+import { MoreHorizontal, Moon, Sun, CircleHelp, Trash2, UserRound, Sparkles, Check, Scale, Compass, Telescope, NotebookPen } from 'lucide-react';
 import './Toolbar.css';
 
 interface OverflowMenuProps {
+  /** See all verses as a night sky. */
+  onOpenSky: () => void;
+  /** Whether the study panel is shown. Absent when the network is not a study. */
+  studyShown?: boolean;
+  /** Show or hide the study, or start one. */
+  onStudy: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onClearCanvas: () => void;
@@ -20,10 +26,13 @@ interface OverflowMenuProps {
 }
 
 /**
- * The `⋯` menu holds the rare and the dangerous: export, theme, shortcuts,
+ * The `⋯` menu holds the rare and the dangerous: the night sky, theme, shortcuts,
  * and — behind a divider — the only red item in the toolbar.
  */
 export default function OverflowMenu({
+  onOpenSky,
+  studyShown,
+  onStudy,
   theme,
   onToggleTheme,
   onClearCanvas,
@@ -80,6 +89,36 @@ export default function OverflowMenu({
 
       {open && (
         <div className="tb-menu tb-overflow-menu" role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="tb-menu-item"
+            onClick={run(onOpenSky)}
+            title="See all 701 verses as a night sky"
+          >
+            <Telescope size={16} />
+            <span className="tb-menu-item-label">Night sky</span>
+          </button>
+          {studyShown === undefined ? (
+            <button type="button" role="menuitem" className="tb-menu-item" onClick={run(onStudy)}>
+              <NotebookPen size={16} />
+              <span className="tb-menu-item-label">New study…</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={studyShown}
+              className="tb-menu-item"
+              onClick={run(onStudy)}
+            >
+              <NotebookPen size={16} />
+              <span className="tb-menu-item-label">Study</span>
+              <span className="tb-menu-item-hint tb-menu-item-check">
+                {studyShown && <Check size={14} strokeWidth={2.6} aria-hidden="true" />}
+              </span>
+            </button>
+          )}
           <button type="button" role="menuitem" className="tb-menu-item" onClick={run(onToggleTheme)}>
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
             <span className="tb-menu-item-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
